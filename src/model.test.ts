@@ -298,7 +298,7 @@ test('the labels on offer are those beads carry, sorted', () => {
 test('a saved single label is read as a selection of one', () => {
   assert.deepEqual(model.readPrefs(null, 'ui'), { hideDone: false, labels: ['ui'] })
   assert.deepEqual(model.readPrefs({ hideDone: true, labels: ['a'] }, 'ui'), { hideDone: true, labels: ['a', 'ui'] })
-  assert.deepEqual(model.readPrefs({ labels: ['a', 'a', 7, ''] }), { hideDone: false, labels: ['a'] })
+  assert.deepEqual(model.readPrefs({ labels: ['a', 'a', 7, model.NO_LABEL] }), { hideDone: false, labels: ['a', model.NO_LABEL] })
   assert.deepEqual(model.readPrefs({ labels: 'junk' }), { hideDone: false, labels: [] })
 })
 
@@ -337,4 +337,32 @@ test('preferences are the same when Hide done and the labels in order agree', ()
   assert.equal(model.samePrefs({ hideDone: true, labels: ['a'] }, { hideDone: false, labels: ['a'] }), false)
   assert.equal(model.samePrefs({ hideDone: false, labels: ['a', 'b'] }, { hideDone: false, labels: ['a'] }), false)
   assert.equal(model.samePrefs({ hideDone: false, labels: ['a\nb'] }, { hideDone: false, labels: ['a', 'b'] }), false)
+})
+
+test('No label keeps the beads with no labels, alongside any chosen label', () => {
+  const list = [lab('a', 'open', ['ui']), lab('b', 'open', ['api']), mk('c', 'open'), lab('d', 'open', [])]
+  assert.deepEqual(ids(model.viewOf(list, undefined, { ...none, labels: [model.NO_LABEL] }).beads), ['c', 'd'])
+  assert.deepEqual(ids(model.viewOf(list, undefined, { ...none, labels: [model.NO_LABEL, 'ui'] }).beads), ['a', 'c', 'd'])
+})
+
+test('No label is on offer whenever some bead has a label; with none, it means All', () => {
+  assert.deepEqual(model.effectiveLabels([model.NO_LABEL], [lab('a', 'open', ['ui']), mk('b', 'open')]), [model.NO_LABEL])
+  const bare = [mk('a', 'open'), mk('b', 'open')]
+  assert.deepEqual(model.effectiveLabels([model.NO_LABEL], bare), [])
+  assert.deepEqual(ids(model.viewOf(bare, undefined, { ...none, labels: [model.NO_LABEL] }).beads), ['a', 'b'])
+})
+
+test('No label on epics: an unlabelled epic lists every child, a labelled one only its unlabelled children', () => {
+  const list = [
+    mk('E', 'open', { issue_type: 'epic' }),
+    lab('k1', 'open', ['ui'], { parent: 'E' }),
+    mk('k2', 'open', { parent: 'E' }),
+    lab('F', 'open', ['ui'], { issue_type: 'epic' }),
+    lab('k3', 'open', ['ui'], { parent: 'F' }),
+    mk('k4', 'open', { parent: 'F' }),
+    lab('G', 'open', ['ui'], { issue_type: 'epic' }),
+    lab('k5', 'open', ['ui'], { parent: 'G' })
+  ]
+  const v = model.viewOf(list, undefined, { ...none, labels: [model.NO_LABEL] })
+  assert.deepEqual(shape(v), [['E', ['k1', 'k2']], ['F', ['k4']]])
 })

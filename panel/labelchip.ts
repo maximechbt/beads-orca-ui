@@ -1,5 +1,5 @@
 // The Label filter chip: tick several labels, kept in the workspace's shared preferences. The full-screen filter bar and the side panel's tab row both draw it.
-import { labelsIn } from '../src/model.ts'
+import { labelsIn, NO_LABEL } from '../src/model.ts'
 import { beads, visible } from './data.ts'
 import { anchorOf, glyph, html } from './dom.ts'
 import { ICON } from './glyphs.ts'
@@ -19,15 +19,13 @@ function choose(labels: string[]) {
 /** Clears the label selection, and every list starts again from its first page. */
 export const clearLabels = () => choose([])
 
-/** "All", which clears the selection, then each label with a check while it is chosen. */
+/** "All", which clears the selection, "No label", then each label with a check while it is chosen. */
 function items(labels: string[]): MenuItem[] {
+  const m = t()
   const on = visible().labels
   const stored = state.prefs.labels
-  return [
-    { label: t().all, check: on.length === 0, run: clearLabels },
-    'sep',
-    ...labels.map((l) => ({ label: l, check: on.includes(l), run: () => choose(stored.includes(l) ? stored.filter((c) => c !== l) : [...stored, l]) }))
-  ]
+  const toggle = (l: string) => ({ check: on.includes(l), run: () => choose(stored.includes(l) ? stored.filter((c) => c !== l) : [...stored, l]) })
+  return [{ label: m.all, check: on.length === 0, run: clearLabels }, { label: m.noLabel, ...toggle(NO_LABEL) }, 'sep', ...labels.map((l) => ({ label: l, ...toggle(l) }))]
 }
 
 /** The chip: the label's name when one is chosen, a count when several; a × clears them. Nothing while no bead carries a label. It shows the effective selection: chosen labels no loaded bead carries stay stored but are not applied. */
@@ -36,7 +34,7 @@ export function labelChip() {
   const labels = labelsIn(beads())
   const chosen = visible().labels
   if (!labels.length) return null
-  const value = chosen.length === 0 ? null : chosen.length === 1 ? chosen[0] : m.nLabels(chosen.length)
+  const value = chosen.length === 0 ? null : chosen.length === 1 ? (chosen[0] === NO_LABEL ? m.noLabel : chosen[0]) : m.nLabels(chosen.length)
   return html`<span key="label" class=${`fchip${value === null ? '' : ' on'}`}>
     <button
       type="button"

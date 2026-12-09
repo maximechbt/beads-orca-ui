@@ -171,6 +171,9 @@ export function byEpic(beads: Bead[]) {
   return { epics, loose: loose.sort(byWorkOrder) }
 }
 
+/** The Label filter's "No label" choice: the beads carrying no label. No real label is empty. */
+export const NO_LABEL = ''
+
 /** What the person chose to see: finished work left out, and only the beads carrying one of `labels` (none chosen means all). One record per workspace, read by every surface. */
 export type Prefs = { hideDone: boolean; labels: string[] }
 
@@ -181,15 +184,16 @@ export function readPrefs(raw: unknown, legacyLabel?: string): Prefs {
   const saved = (raw ?? {}) as { hideDone?: unknown; labels?: unknown }
   const labels = Array.isArray(saved.labels) ? saved.labels : []
   const all = typeof legacyLabel === 'string' ? [...labels, legacyLabel] : labels
-  return { hideDone: Boolean(saved.hideDone), labels: [...new Set(all.filter((l): l is string => typeof l === 'string' && l !== ''))] }
+  return { hideDone: Boolean(saved.hideDone), labels: [...new Set(all.filter((l): l is string => typeof l === 'string'))] }
 }
 
 /** Every label some bead carries, sorted: what the Label filter offers. */
 export const labelsIn = (beads: Bead[]) => [...new Set(beads.flatMap((b) => b.labels ?? []))].sort()
 
-/** The chosen labels that are on offer now; the stored selection stays whole. With none on offer the selection means All, so no view is left without a way out. */
+/** The chosen labels that are on offer now, No label among them while any bead has a label; the stored selection stays whole. With none on offer the selection means All, so no view is left without a way out. */
 export const effectiveLabels = (selected: string[], beads: Bead[]) => {
   const offered = new Set(labelsIn(beads))
+  if (offered.size) offered.add(NO_LABEL)
   return selected.filter((l) => offered.has(l))
 }
 
@@ -211,7 +215,7 @@ export function viewOf(beads: Bead[], progress: Progress | undefined, prefs: Pre
   const all = byEpic(beads)
   const labels = effectiveLabels(prefs.labels, beads)
   const chosen = new Set(labels)
-  const carries = (b: Bead) => !chosen.size || (b.labels ?? []).some((l) => chosen.has(l))
+  const carries = (b: Bead) => !chosen.size || (b.labels?.length ? b.labels.some((l) => chosen.has(l)) : chosen.has(NO_LABEL))
   const whole = all.epics.map((e) => ({ ...e, loaded: { done: e.done, total: e.children.length } }))
   if (!prefs.hideDone && !chosen.size) return { beads, labels, epics: whole, loose: all.loose, keeps: () => true }
   const hidden = prefs.hideDone ? new Set(all.epics.filter((e) => epicDone(e.epic, e.children, progress)).map((e) => e.epic.id)) : new Set<string>()
