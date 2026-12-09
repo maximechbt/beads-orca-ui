@@ -1,10 +1,10 @@
 // Reading from bd and writing to it, and what the views look up in the list it answered.
-import { closedSince, queryWords, searchText, epicOf, commonPrefix, useCustomStatuses, useCustomTypes, widerWindow } from '../src/model.ts'
+import { closedSince, viewOf, queryWords, searchText, epicOf, commonPrefix, useCustomStatuses, useCustomTypes, widerWindow } from '../src/model.ts'
 import { applyToDetail, applyToList, isTemp, newDetail } from '../src/optimistic.ts'
 import type { Context, NewTask, Write } from '../src/optimistic.ts'
 import { request } from './bridge.ts'
 import { render } from './render.ts'
-import { save, state, storeList, t, useWorkspace } from './state.ts'
+import { loadPrefs, save, state, storeList, t, useWorkspace } from './state.ts'
 import type { PluginRequestInput } from 'orca'
 import type { Detail, ListAnswer, ShowAnswer } from './state.ts'
 
@@ -152,7 +152,7 @@ export function refresh(fetch?: unknown) {
   const id = state.ui.openId
   state.reloading++
   render()
-  Promise.all([refreshList(), id ? loadDetail(id) : null, state.ui.memory ? loadMemories() : null]).finally(() => {
+  Promise.all([refreshList().then(loadPrefs), id ? loadDetail(id) : null, state.ui.memory ? loadMemories() : null]).finally(() => {
     state.reloading--
     refreshing = false
     settle(call)
@@ -299,6 +299,20 @@ export async function loadTargets({ quiet = false } = {}) {
 }
 
 export const beads = () => shownList()?.beads ?? []
+
+let viewMemo: { list: Bead[]; hideDone: boolean; progress: unknown; view: ReturnType<typeof viewOf> } | null = null
+
+/** What the side panel shows of the list under the saved preferences; asked by every tab, search and count. */
+export function view() {
+  const list = beads()
+  const progress = state.list?.epics
+  const hideDone = state.prefs.hideDone
+  if (!viewMemo || viewMemo.list !== list || viewMemo.hideDone !== hideDone || viewMemo.progress !== progress) viewMemo = { list, hideDone, progress, view: viewOf(list, progress, state.prefs) }
+  return viewMemo.view
+}
+
+/** Search as the side panel shows it: Hide done leaves done beads out, older closed hits too. */
+export const panelSearch = (q: string) => search(q).filter(view().keeps)
 /** What every row looks up, computed once per answer from bd: per row it made long lists quadratic. */
 
 let derivedFor: ListAnswer | null | undefined

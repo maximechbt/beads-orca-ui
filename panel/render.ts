@@ -3,10 +3,10 @@
 import { byWorkOrder } from '../src/model.ts'
 import { ICON } from './glyphs.ts'
 import { open, openBoard, openCreate, sync, toggleMemory, newHere } from './actions.ts'
-import { beads, lookups, readySet, search, searchOlder } from './data.ts'
+import { lookups, panelSearch, readySet, searchOlder, view } from './data.ts'
 import { glyph, html, valueOf } from './dom.ts'
 import { Menu } from './menu.ts'
-import { routeOf, save, state, t, WIDE } from './state.ts'
+import { routeOf, save, setPrefs, state, t, WIDE } from './state.ts'
 import type { Route } from './state.ts'
 import { Toast } from './toast.ts'
 import { ago, wsName } from './ui.ts'
@@ -124,20 +124,25 @@ function onSearchKey(e: KeyboardEvent) {
   // Enter opens the first match, or creates the task when nothing matches.
   const q = state.ui.query.trim()
   if (e.key !== 'Enter' || !q) return
-  const found = search(q).sort(byWorkOrder)
+  const found = panelSearch(q).sort(byWorkOrder)
   if (found.length) open(found[0].id)
   else openCreate(null, 'task', q)
 }
 
 function Tabs({ hidden }: { hidden: boolean }) {
   const m = t()
-  const all = beads()
+  const v = view()
   const ready = readySet()
   const tabs = [
-    ['all', m.all, all.length],
-    ['ready', m.ready, all.filter((b) => ready.has(b.id)).length],
-    ['epics', m.epics, all.filter((b) => b.issue_type === 'epic').length]
+    ['all', m.all, v.beads.length],
+    ['ready', m.ready, v.beads.filter((b) => ready.has(b.id)).length],
+    ['epics', m.epics, v.epics.length]
   ] as const
+  const hideDone = (e: Event) => {
+    setPrefs({ hideDone: (e.currentTarget as HTMLInputElement).checked })
+    resetShown()
+    render()
+  }
   const select = (id: (typeof tabs)[number][0]) => () => {
     state.ui.tab = id
     resetShown()
@@ -152,6 +157,7 @@ function Tabs({ hidden }: { hidden: boolean }) {
           ${label}${state.list ? html`<span class="num">${count}</span>` : null}
         </button>`
       )}
+      <label class="hide-done"><input type="checkbox" checked=${state.prefs.hideDone} onChange=${hideDone} />${m.hideDone}</label>
     </div>
   `
 }

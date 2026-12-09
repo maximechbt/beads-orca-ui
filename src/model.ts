@@ -162,6 +162,35 @@ export function byEpic(beads: Bead[]) {
   return { epics, loose: loose.sort(byWorkOrder) }
 }
 
+/** What the person chose to leave out of view; one record per workspace, read by every surface. */
+export type Prefs = { hideDone: boolean }
+
+export const DEFAULT_PREFS: Prefs = { hideDone: false }
+
+/** bd's counts over every child an epic ever had, by epic id. */
+export type Progress = Record<string, { done: number; total: number }>
+
+/** An epic is done when it is closed itself, or bd says every child it ever had is done. One with no children is not. */
+function epicDone(epic: Bead, kids: Bead[], progress: Progress | undefined) {
+  if (isDone(epic)) return true
+  const { done, total } = progress?.[epic.id] ?? { done: kids.filter(isDone).length, total: kids.length }
+  return total > 0 && done === total
+}
+
+/** What a view shows of these beads under the preferences: the beads, the epics with the children each lists, and a test for any one bead (search finds older ones). */
+export function viewOf(beads: Bead[], progress: Progress | undefined, prefs: Prefs) {
+  const all = byEpic(beads)
+  if (!prefs.hideDone) return { beads, epics: all.epics, loose: all.loose, keeps: () => true }
+  const hidden = new Set(all.epics.filter((e) => epicDone(e.epic, e.children, progress)).map((e) => e.epic.id))
+  const keeps = (b: Bead) => !isDone(b) && !hidden.has(b.id)
+  return {
+    beads: beads.filter(keeps),
+    epics: all.epics.filter((e) => !hidden.has(e.epic.id)).map((e) => ({ ...e, children: e.children.filter(keeps) })),
+    loose: all.loose.filter(keeps),
+    keeps
+  }
+}
+
 /** The id prefix every bead shares (`demo-`), so rows can show only what tells them apart. */
 export function commonPrefix(ids: string[]) {
   if (ids.length < 2) return ''

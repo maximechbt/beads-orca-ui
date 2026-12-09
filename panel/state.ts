@@ -1,6 +1,8 @@
 // The panel's state, and what survives a reload: each workspace's view and its last list.
 import type { OpenMenu } from './menu.ts'
 import { messages } from '../src/i18n.ts'
+import { DEFAULT_PREFS } from '../src/model.ts'
+import type { Prefs } from '../src/model.ts'
 import type { JsonValue } from 'orca'
 import { details } from './data.ts'
 import { resetShown } from './views/list.ts'
@@ -50,6 +52,8 @@ export const state = {
   /** The workspace path the view and its cache belong to; undefined until one is known. */
   ws: undefined as string | null | undefined,
   ui: DEFAULT_UI(),
+  /** What the person leaves out of view, shared by the panel and the big view; kept apart from `ui`, which each keeps its own. */
+  prefs: { ...DEFAULT_PREFS } as Prefs,
   list: null as ListAnswer | null,
   loadedAt: null as number | null,
   detail: null as Detail | null,
@@ -111,6 +115,31 @@ export function save() {
   }, 300)
 }
 
+const prefsKey = () => `prefs:${state.ws ?? ''}`
+
+/** Reads the workspace's preferences; the other view may have changed them since. Returns whether they differ. */
+export async function loadPrefs() {
+  if (state.ws === undefined) return false
+  const key = prefsKey()
+  let raw: unknown = null
+  try {
+    raw = await orca.storage.get(key)
+  } catch {
+    // Unreadable: the defaults stand.
+  }
+  if (key !== prefsKey()) return false
+  const next: Prefs = { ...DEFAULT_PREFS, hideDone: Boolean((raw as Partial<Prefs> | null)?.hideDone) }
+  const same = next.hideDone === state.prefs.hideDone
+  state.prefs = next
+  return !same
+}
+
+/** Changes one preference and keeps it for this workspace. */
+export function setPrefs(change: Partial<Prefs>) {
+  state.prefs = { ...state.prefs, ...change }
+  orca.storage.set(prefsKey(), state.prefs as unknown as JsonValue).catch(() => {})
+}
+
 const listKey = (ws: string) => `list:${ws}`
 /** Changes when the tasks do: a large list is written only then, not on every press. */
 
@@ -134,6 +163,7 @@ export function useWorkspace(ws: string | null) {
   const saved = cache.byWs[ws ?? '']
   state.ws = ws
   state.ui = { ...DEFAULT_UI(), ...(saved?.ui ?? {}) }
+  state.prefs = { ...DEFAULT_PREFS }
   state.list = saved?.list ?? null
   state.loadedAt = saved?.loadedAt ?? null
   state.detail = saved?.detail ?? null
@@ -155,6 +185,7 @@ export async function restore() {
   }
   if (cache.last === null || cache.last === undefined) return
   useWorkspace(cache.last)
+  await loadPrefs()
   try {
     const list = await orca.storage.get(listKey(cache.last))
     if (list && typeof list === 'object' && 'beads' in list) state.list = list as unknown as ListAnswer

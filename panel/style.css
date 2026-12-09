@@ -99,7 +99,11 @@ kbd {
   border-radius: 4px; padding: 2px 5px; background: var(--bg);
 }
 
-.tabs { display: flex; gap: 2px; padding-bottom: 8px; }
+.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-bottom: 8px; }
+.hide-done { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px; color: var(--subtle); font-size: 12px; cursor: pointer; }
+.hide-done:hover, .hide-done:has(input:checked) { color: var(--fg); }
+.hide-done:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius); }
+.hide-done input { margin: 0; accent-color: var(--accent); }
 .tab { height: 26px; padding: 0 9px; border-radius: var(--radius); color: var(--subtle); font-weight: 500; display: flex; align-items: center; gap: 5px; }
 .tab:hover { color: var(--fg); background: var(--hover); }
 .tab[aria-selected='true'] { color: var(--fg); background: var(--press); }

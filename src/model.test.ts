@@ -157,3 +157,57 @@ test('orders the board as saved, a column the order does not know beside its def
   assert.deepEqual(model.moveColumn(['a', 'b', 'c', 'd'], 'a', 'c'), ['b', 'c', 'a', 'd'])
   assert.deepEqual(model.moveColumn(['a', 'b', 'c', 'd'], 'd', 'b'), ['a', 'd', 'b', 'c'])
 })
+
+// ---------- what a view shows ----------
+const mk = (id: string, status: string, extra: Partial<Bead> = {}) => bead(id, status, '2026-01-01', 2, extra)
+const ids = (l: Bead[]) => l.map((b) => b.id)
+const epicIds = (v: { epics: { epic: Bead }[] }) => v.epics.map((e) => e.epic.id)
+
+test('with Hide done off nothing is hidden', () => {
+  const list = [mk('a', 'open'), mk('d', 'closed'), mk('E', 'closed', { issue_type: 'epic' })]
+  const v = model.viewOf(list, undefined, { hideDone: false })
+  assert.deepEqual(ids(v.beads), ['a', 'd', 'E'])
+  assert.deepEqual(epicIds(v), ['E'])
+  assert.equal(v.keeps(list[1]), true)
+})
+
+test('Hide done drops built-in and custom done beads', () => {
+  model.useCustomStatuses([{ name: 'shipped', category: 'done' }])
+  const list = [mk('a', 'open'), mk('d', 'closed'), mk('s', 'shipped')]
+  const v = model.viewOf(list, undefined, { hideDone: true })
+  const keepsShipped = v.keeps(list[2])
+  model.useCustomStatuses([])
+  assert.deepEqual(ids(v.beads), ['a'])
+  assert.equal(keepsShipped, false)
+  assert.equal(v.keeps(mk('older', 'closed')), false)
+  assert.equal(v.keeps(list[0]), true)
+})
+
+test('Hide done drops an epic that is done itself, or whose every child is done', () => {
+  const list = [
+    mk('E1', 'closed', { issue_type: 'epic' }),
+    mk('E2', 'open', { issue_type: 'epic' }),
+    mk('E3', 'open', { issue_type: 'epic' }),
+    mk('k2', 'closed', { parent: 'E2' })
+  ]
+  const v = model.viewOf(list, { E2: { done: 13, total: 13 }, E3: { done: 1, total: 2 } }, { hideDone: true })
+  assert.deepEqual(epicIds(v), ['E3'])
+  assert.deepEqual(ids(v.beads), ['E3'])
+  assert.equal(v.keeps(list[1]), false)
+})
+
+test('an epic with no children stays; done children leave a kept epic', () => {
+  const list = [
+    mk('E', 'open', { issue_type: 'epic' }),
+    mk('P', 'open', { issue_type: 'epic' }),
+    mk('open1', 'open', { parent: 'P' }),
+    mk('done1', 'closed', { parent: 'P' })
+  ]
+  const v = model.viewOf(list, { E: { done: 0, total: 0 }, P: { done: 1, total: 2 } }, { hideDone: true })
+  assert.deepEqual(v.epics.map((e: { epic: Bead; children: Bead[] }) => [e.epic.id, ids(e.children)]), [['E', []], ['P', ['open1']]])
+})
+
+test('without bd progress an epic is done when its loaded children all are', () => {
+  const list = [mk('E', 'open', { issue_type: 'epic' }), mk('k', 'closed', { parent: 'E' })]
+  assert.deepEqual(model.viewOf(list, undefined, { hideDone: true }).epics, [])
+})
