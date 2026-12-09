@@ -1,10 +1,10 @@
 // Reading from bd and writing to it, and what the views look up in the list it answered.
-import { closedSince, liveLabels, viewOf, queryWords, searchText, epicOf, commonPrefix, useCustomStatuses, useCustomTypes, widerWindow } from '../src/model.ts'
+import { closedSince, viewOf, queryWords, searchText, epicOf, commonPrefix, useCustomStatuses, useCustomTypes, widerWindow } from '../src/model.ts'
 import { applyToDetail, applyToList, isTemp, newDetail } from '../src/optimistic.ts'
 import type { Context, NewTask, Write } from '../src/optimistic.ts'
 import { request } from './bridge.ts'
 import { render } from './render.ts'
-import { loadPrefs, save, setPrefs, state, storeList, t, useWorkspace } from './state.ts'
+import { loadPrefs, save, state, storeList, t, useWorkspace } from './state.ts'
 import type { Prefs } from '../src/model.ts'
 import type { PluginRequestInput } from 'orca'
 import type { Detail, ListAnswer, ShowAnswer } from './state.ts'
@@ -153,7 +153,7 @@ export function refresh(fetch?: unknown) {
   const id = state.ui.openId
   state.reloading++
   render()
-  Promise.all([refreshList().then(loadPrefs).then(dropGoneLabels), id ? loadDetail(id) : null, state.ui.memory ? loadMemories() : null]).finally(() => {
+  Promise.all([refreshList().then(loadPrefs), id ? loadDetail(id) : null, state.ui.memory ? loadMemories() : null]).finally(() => {
     state.reloading--
     refreshing = false
     settle(call)
@@ -301,33 +301,32 @@ export async function loadTargets({ quiet = false } = {}) {
 
 export const beads = () => shownList()?.beads ?? []
 
-/** Once the list is fresh, a chosen label no bead carries any more leaves the selection, so no empty view is left without a way out. */
-function dropGoneLabels() {
-  const chosen = state.prefs.labels
-  if (!chosen.length || !state.list || state.list.problem) return
-  const live = liveLabels(chosen, beads())
-  if (live.length !== chosen.length) setPrefs({ labels: live })
-}
+type ViewMemo = { list: Bead[]; prefs: Prefs; progress: unknown; view: ReturnType<typeof viewOf> }
+const viewMemos: Record<'as' | 'withDone', ViewMemo | null> = { as: null, withDone: null }
 
-let viewMemo: { list: Bead[]; prefs: Prefs; progress: unknown; view: ReturnType<typeof viewOf> } | null = null
-
-/** What the side panel shows of the list under the saved preferences; asked by every tab, search and count. */
-export function view() {
+/** One view of the list under the saved preferences, kept until the list or the preferences change. */
+function viewMemo(slot: 'as' | 'withDone') {
   const list = beads()
   const progress = state.list?.epics
   const prefs = state.prefs
-  if (!viewMemo || viewMemo.list !== list || viewMemo.prefs !== prefs || viewMemo.progress !== progress) viewMemo = { list, prefs, progress, view: viewOf(list, progress, prefs) }
-  return viewMemo.view
+  const memo = viewMemos[slot]
+  if (memo && memo.list === list && memo.prefs === prefs && memo.progress === progress) return memo.view
+  const view = viewOf(list, progress, slot === 'as' ? prefs : { ...prefs, hideDone: false })
+  viewMemos[slot] = { list, prefs, progress, view }
+  return view
 }
 
-/** Search as the side panel shows it: Hide done leaves done beads out, older closed hits too. */
-export const panelSearch = (q: string) => search(q).filter(view().keeps)
-/** What every row looks up, computed once per answer from bd: per row it made long lists quadratic. */
+/** What the views show of the list under the saved preferences; asked by every tab, search and count. */
+export const visible = () => viewMemo('as')
+
+/** The same with Hide done off: tells an empty view Hide done emptied from one that is empty anyway. */
+export const visibleWithDone = () => viewMemo('withDone')
 
 let derivedFor: ListAnswer | null | undefined
 
 let derived = { byId: new Map<string, Bead>(), ready: new Set<string>(), prefix: '', idWidth: 2, epics: new Map<string, Bead | null>(), text: new Map<string, string>() }
 
+/** What every row looks up, computed once per answer from bd: per row it made long lists quadratic. */
 export function lookups() {
   const list = shownList()
   if (derivedFor === list) return derived

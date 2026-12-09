@@ -1,7 +1,7 @@
 // The panel's state, and what survives a reload: each workspace's view and its last list.
 import type { OpenMenu } from './menu.ts'
 import { messages } from '../src/i18n.ts'
-import { DEFAULT_PREFS, readPrefs } from '../src/model.ts'
+import { DEFAULT_PREFS, readPrefs, samePrefs } from '../src/model.ts'
 import type { Prefs } from '../src/model.ts'
 import type { JsonValue } from 'orca'
 import { details } from './data.ts'
@@ -121,6 +121,7 @@ const prefsKey = () => `prefs:${state.ws ?? ''}`
 /** Reads the workspace's preferences; the other view may have changed them since. Returns whether they differ. */
 export async function loadPrefs() {
   if (state.ws === undefined) return false
+  await prefsWrite
   const key = prefsKey()
   let raw: unknown = null
   try {
@@ -134,17 +135,30 @@ export async function loadPrefs() {
   const next = readPrefs(raw, old)
   if (old !== undefined) {
     delete state.ui.filters.label
+    save()
     orca.storage.set(key, next as unknown as JsonValue).catch(() => {})
   }
-  const same = next.hideDone === state.prefs.hideDone && next.labels.join('\n') === state.prefs.labels.join('\n')
+  const same = samePrefs(next, state.prefs)
   state.prefs = next
   return !same || old !== undefined
 }
 
-/** Changes one preference and keeps it for this workspace. */
+let prefsWrite: Promise<unknown> = Promise.resolve()
+
+/** Changes some preferences at once, and keeps them for this workspace: the stored record is read and only the changed fields written, so the other view's change survives. */
 export function setPrefs(change: Partial<Prefs>) {
   state.prefs = { ...state.prefs, ...change }
-  orca.storage.set(prefsKey(), state.prefs as unknown as JsonValue).catch(() => {})
+  const key = prefsKey()
+  const write = async () => {
+    let raw: unknown = null
+    try {
+      raw = await orca.storage.get(key)
+    } catch {
+      // Unreadable: the change is written over the defaults.
+    }
+    await orca.storage.set(key, { ...readPrefs(raw), ...change } as unknown as JsonValue)
+  }
+  prefsWrite = prefsWrite.then(write).catch(() => {})
 }
 
 const listKey = (ws: string) => `list:${ws}`
