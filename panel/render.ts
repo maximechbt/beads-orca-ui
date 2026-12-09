@@ -5,6 +5,7 @@ import { ICON } from './glyphs.ts'
 import { open, openBoard, openCreate, sync, toggleMemory, newHere } from './actions.ts'
 import { lookups, panelSearch, readySet, searchOlder, view } from './data.ts'
 import { glyph, html, valueOf } from './dom.ts'
+import { labelChip } from './labelchip.ts'
 import { Menu } from './menu.ts'
 import { routeOf, save, setPrefs, state, t, WIDE } from './state.ts'
 import type { Route } from './state.ts'
@@ -157,7 +158,10 @@ function Tabs({ hidden }: { hidden: boolean }) {
           ${label}${state.list ? html`<span class="num">${count}</span>` : null}
         </button>`
       )}
-      <label class="hide-done"><input type="checkbox" checked=${state.prefs.hideDone} onChange=${hideDone} />${m.hideDone}</label>
+      <div class="tab-tools">
+        ${labelChip()}
+        <label class="hide-done"><input type="checkbox" checked=${state.prefs.hideDone} onChange=${hideDone} />${m.hideDone}</label>
+      </div>
     </div>
   `
 }

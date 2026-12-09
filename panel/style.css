@@ -100,7 +100,8 @@ kbd {
 }
 
 .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-bottom: 8px; }
-.hide-done { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px; color: var(--subtle); font-size: 12px; cursor: pointer; }
+.tab-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 6px; }
+.hide-done { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px; color: var(--subtle); font-size: 12px; cursor: pointer; }
 .hide-done:hover, .hide-done:has(input:checked) { color: var(--fg); }
 .hide-done:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius); }
 .hide-done input { margin: 0; accent-color: var(--accent); }
@@ -149,6 +150,8 @@ footer kbd { font-size: 11px; padding: 1px 4px; border-bottom-width: 1px; }
 .fchip.toggle { gap: 6px; padding: 0 10px; }
 .fchip.toggle .st { width: 14px; }
 .filters .hide-done { margin-left: auto; }
+.tab-tools .fchip { max-width: 100%; }
+.tab-tools .fchip .fval { max-width: 110px; }
 .fcount { margin-left: 8px; color: var(--subtle); font-size: 12px; }
 [data-layout='wide'] footer { padding: 0 20px; }
 [data-layout='wide'] .group-h { padding: 0 20px; }

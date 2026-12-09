@@ -6,7 +6,7 @@ import { beads, epicFor, readySet, panelSearch, view, shortId, shownList, titleO
 import { glyph, html, memo } from '../dom.ts'
 import type { Child } from '../dom.ts'
 import { render } from '../render.ts'
-import { save, state, t, WIDE } from '../state.ts'
+import { save, setPrefs, state, t, WIDE } from '../state.ts'
 import { avatar, empty, listSkeleton, prioGlyph, problemState, statusGlyph, statusKind, statusLabel, swatch, moreButton, groupName, groupGlyph, shortDate, typeMark, epicColor, epicBar, doneWindow, olderDone } from '../ui.ts'
 
 /** Rows drawn per list before "Show more": thousands of rows cost seconds to build. */
@@ -57,14 +57,25 @@ export function listView() {
   }
   if (state.ui.tab === 'ready') {
     const list = view().beads.filter((b) => ready.has(b.id)).sort(byPriority)
-    if (!list.length) return allDone(answer.beads.some((b) => ready.has(b.id))) ?? empty(ICON.pause, m.nothingReady, m.nothingReadyHint)
+    if (!list.length) return labelEmpty() ?? allDone(answer.beads.some((b) => ready.has(b.id))) ?? empty(ICON.pause, m.nothingReady, m.nothingReadyHint)
     return html`<div role="list" aria-label=${m.ready}>${capped('ready', list, ready, { status: false })}</div>`
   }
   if (state.ui.tab === 'epics') return epicsView(ready)
   const shownBeads = view().beads
   if (!shownBeads.length)
-    return allDone(answer.beads.length > 0) ?? empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
+    return labelEmpty() ?? allDone(answer.beads.length > 0) ?? empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
   return statusGroups(shownBeads, ready)
+}
+
+/** The empty state when the chosen labels emptied a tab, with a way back; null while no label is chosen. */
+function labelEmpty() {
+  if (!state.prefs.labels.length) return null
+  const clear = () => {
+    setPrefs({ labels: [] })
+    resetShown()
+    render({ top: true })
+  }
+  return empty(ICON.search, t().noFilterMatch, null, html`<button class="btn" type="button" onClick=${clear}>${t().clearFilters}</button>`)
 }
 
 /** The empty state when Hide done is what emptied a tab that has beads; null otherwise. */
@@ -149,7 +160,7 @@ function epicsView(ready: Set<string>) {
   const m = t()
   const { epics, loose } = view()
   if (!epics.length)
-    return allDone(beads().some((b) => b.issue_type === 'epic')) ?? empty(ICON.layers, m.noEpics, m.noEpicsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null, 'epic')}>${glyph(ICON.add)}${m.newEpic}</button>`)
+    return labelEmpty() ?? allDone(beads().some((b) => b.issue_type === 'epic')) ?? empty(ICON.layers, m.noEpics, m.noEpicsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null, 'epic')}>${glyph(ICON.add)}${m.newEpic}</button>`)
   const block = (key: string, head: Child, kids: Bead[], acts: Child) => {
     const isOpen = Boolean(state.ui.epicsOpen[key])
     const toggle = () => {
