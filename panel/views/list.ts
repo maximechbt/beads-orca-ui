@@ -68,7 +68,7 @@ export function listView() {
 }
 
 /** The empty state when Hide done is what emptied a tab that has beads; null otherwise. */
-function allDone(hadBeads: boolean) {
+export function allDone(hadBeads: boolean) {
   if (!state.prefs.hideDone || !hadBeads) return null
   return empty(ICON.layers, t().allDone, t().allDoneHint)
 }

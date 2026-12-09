@@ -211,3 +211,33 @@ test('without bd progress an epic is done when its loaded children all are', () 
   const list = [mk('E', 'open', { issue_type: 'epic' }), mk('k', 'closed', { parent: 'E' })]
   assert.deepEqual(model.viewOf(list, undefined, { hideDone: true }).epics, [])
 })
+
+// ---------- the board's done columns ----------
+test('the done columns are Done and the custom done statuses, and no other', () => {
+  model.useCustomStatuses([
+    { name: 'shipped', category: 'done' },
+    { name: 'review', category: 'wip' },
+    { name: 'parked', category: 'frozen' }
+  ])
+  const done = model.sectionKeys(true).filter(model.isDoneColumn)
+  model.useCustomStatuses([])
+  assert.deepEqual(done, ['shipped', 'done'])
+})
+
+test('Hide done leaves the done columns out of the board but keeps their place in the order', () => {
+  model.useCustomStatuses([{ name: 'shipped', category: 'done' }])
+  const keys = model.sectionKeys(true)
+  const saved = ['done', 'todo', 'doing', 'blocked', 'shipped']
+  const hidden = model.boardColumns(keys, saved, true)
+  const shown = model.boardColumns(keys, saved, false)
+  model.useCustomStatuses([])
+  assert.deepEqual(hidden.shown, ['todo', 'doing', 'blocked'])
+  assert.deepEqual(hidden.full, saved)
+  assert.deepEqual(shown.shown, saved)
+})
+
+test('moving a shown column acts on the full order, so Done keeps its saved place', () => {
+  const full = ['todo', 'done', 'doing', 'blocked']
+  assert.deepEqual(model.moveColumn(full, 'blocked', 'todo'), ['blocked', 'todo', 'done', 'doing'])
+  assert.deepEqual(model.moveColumn(full, 'todo', 'doing'), ['done', 'doing', 'todo', 'blocked'])
+})

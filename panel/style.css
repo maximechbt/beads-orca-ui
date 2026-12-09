@@ -148,7 +148,8 @@ footer kbd { font-size: 11px; padding: 1px 4px; border-bottom-width: 1px; }
 .fchip .x svg { width: 11px; height: 11px; }
 .fchip.toggle { gap: 6px; padding: 0 10px; }
 .fchip.toggle .st { width: 14px; }
-.fcount { margin-left: auto; color: var(--subtle); font-size: 12px; }
+.filters .hide-done { margin-left: auto; }
+.fcount { margin-left: 8px; color: var(--subtle); font-size: 12px; }
 [data-layout='wide'] footer { padding: 0 20px; }
 [data-layout='wide'] .group-h { padding: 0 20px; }
 /* Rows on one line: what places a task sits at the right, before its holder. */

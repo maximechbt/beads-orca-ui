@@ -3,16 +3,16 @@ import { byPriority, byEpic, byWorkOrder, isDone, sectionKeys, sectionOf } from 
 import type { SectionKey } from '../../src/model.ts'
 import { ICON, PRIORITY, STATUS } from '../glyphs.ts'
 import { back, open, openCreate, toggleMemory, newHere } from '../actions.ts'
-import { beads, epicFor, readySet, search, shownList, epicProgress } from '../data.ts'
+import { beads, epicFor, readySet, search, shownList, epicProgress, view } from '../data.ts'
 import { anchorOf, glyph, html } from '../dom.ts'
 import { isOpen, openMenu } from '../menu.ts'
 import type { MenuItem } from '../menu.ts'
 import { SyncButton, render } from '../render.ts'
-import { save, state, t } from '../state.ts'
+import { save, setPrefs, state, t } from '../state.ts'
 import type { Route } from '../state.ts'
 import { empty, listSkeleton, problemState, epicColor, groupGlyph, groupIcon, groupName, epicBar, wsName } from '../ui.ts'
 import { boardView } from './board.ts'
-import { capped, statusGroups } from './list.ts'
+import { allDone, capped, resetShown, statusGroups } from './list.ts'
 
 export type Filters = { status?: SectionKey; priority?: number; assignee?: string; label?: string; epic?: string; ready?: boolean }
 export type WideView = 'list' | 'board' | 'epics'
@@ -46,7 +46,8 @@ export function wideView() {
   if (answer.problem) return problemState(answer.problem, answer.error)
   const m = t()
   const q = state.ui.query.trim()
-  const scope = applyFilters(q ? search(q) : beads())
+  const v = view()
+  const scope = applyFilters(q ? search(q).filter(v.keeps) : v.beads)
   const filtered = Object.keys(state.ui.filters).length > 0
   if (!scope.length && (q || filtered))
     return empty(ICON.search, q ? m.noMatch(q) : m.noFilterMatch, null, [
@@ -54,7 +55,7 @@ export function wideView() {
       q ? html`<button class="btn" type="button" onClick=${() => openCreate(null, 'task', q)}>${glyph(ICON.add)}${m.createNamed(q)}</button>` : null
     ])
   if (!scope.length)
-    return empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
+    return allDone(beads().length > 0) ?? empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
   if (state.ui.view === 'board') return boardView(scope)
   if (state.ui.view === 'epics') return epicsWide(scope)
   return q ? html`<div role="list" aria-label=${m.search}>${capped('search', scope.sort(byWorkOrder), readySet())}</div>` : statusGroups(scope, readySet())
@@ -67,7 +68,9 @@ function epicsWide(scope: Bead[]) {
   const m = t()
   const ready = readySet()
   const kept = new Set(scope.map((b) => b.id))
-  const { epics, loose } = byEpic(beads())
+  const { epics, loose } = view()
+  // Progress counts every child, the done ones Hide done leaves out of `children` too.
+  const whole = new Map(byEpic(beads()).epics.map((e) => [e.epic.id, e]))
   const filtered = Object.keys(state.ui.filters).length > 0 || Boolean(state.ui.query.trim())
   const block = (key: string, head: unknown, kids: Bead[]) => html`
     <section key=${key} class="epic-block">
@@ -81,7 +84,8 @@ function epicsWide(scope: Bead[]) {
         .filter(({ epic, children }) => !filtered || kept.has(epic.id) || children.some((c) => kept.has(c.id)))
         .map(({ epic, children, done: loadedDone }) => {
           const kids = children.filter((c) => kept.has(c.id))
-          const { done, total } = epicProgress(epic.id, loadedDone, children.length)
+          const all = whole.get(epic.id)
+          const { done, total } = epicProgress(epic.id, all?.done ?? loadedDone, all?.children.length ?? children.length)
           const counts = sectionKeys(true)
             .filter((k) => k !== 'done' && !isDone({ status: k }))
             .map((k) => [k, children.filter((c) => sectionOf(c, ready) === k).length] as const)
@@ -159,7 +163,8 @@ export function WideHeader({ route, onSearch, onSearchKey }: { route: Route; onS
 /** What the current view shows, out of all it could: the board leaves epics out, so it counts without them. */
 function count() {
   const q = state.ui.query.trim()
-  const pool = state.ui.view === 'board' ? beads().filter((b) => b.issue_type !== 'epic') : beads()
+  const shown = view().beads
+  const pool = state.ui.view === 'board' ? shown.filter((b) => b.issue_type !== 'epic') : shown
   return t().shownCount(applyFilters(q ? search(q).filter((b) => pool.includes(b)) : pool).length, pool.length)
 }
 
@@ -187,6 +192,11 @@ function FilterBar() {
       ${value === null ? null : html`<button type="button" class="x" aria-label=${`${m.clear} ${label}`} onClick=${() => setFilter(clear)} dangerouslySetInnerHTML=${{ __html: ICON.close }} />`}
     </span>`
   const active = Object.keys(f).length
+  const hideDone = (e: Event) => {
+    setPrefs({ hideDone: (e.currentTarget as HTMLInputElement).checked })
+    resetShown()
+    render()
+  }
   return html`
     <div class="filters" role="toolbar" aria-label=${m.filters}>
       ${chip(
@@ -249,6 +259,7 @@ function FilterBar() {
         ${glyph(STATUS.open, 'st open')}${m.readyOnly}
       </button>
       ${active ? html`<button key="clear" type="button" class="btn ghost sm" onClick=${() => setFilter(clearAll())}>${m.clearFilters}</button>` : null}
+      <label class="hide-done"><input type="checkbox" checked=${state.prefs.hideDone} onChange=${hideDone} />${m.hideDone}</label>
       <span class="fcount num">${count()}</span>
     </div>
   `

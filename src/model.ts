@@ -107,6 +107,15 @@ export function orderColumns(keys: SectionKey[], saved: string[]): SectionKey[] 
   return out
 }
 
+/** A board column that holds finished work: Done, or a custom status in the done category. */
+export const isDoneColumn = (key: SectionKey) => key === 'done' || (isCustom(key) && categoryOf(key) === 'done')
+
+/** The board's columns: `full` is the saved order of every column; `shown` leaves the done ones out under Hide done. Moves act on `full`. */
+export function boardColumns(keys: SectionKey[], saved: string[], hideDone: boolean) {
+  const full = orderColumns(keys, saved)
+  return { full, shown: hideDone ? full.filter((k) => !isDoneColumn(k)) : full }
+}
+
 /** Moves column `from` to where `to` is: past it when it came from the left, before it from the right. */
 export function moveColumn(order: SectionKey[], from: SectionKey, to: SectionKey): SectionKey[] {
   const out = order.filter((k) => k !== from)
