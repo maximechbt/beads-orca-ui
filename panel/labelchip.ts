@@ -41,7 +41,7 @@ export function labelChip() {
       data-k="f:label"
       aria-haspopup="menu"
       aria-expanded=${String(isOpen('f:label'))}
-      onClick=${(e: Event) => openMenu(anchorOf(e), items(labels), { search: labels.length > 8, stay: () => items(labels) })}
+      onClick=${(e: Event) => openMenu(anchorOf(e), items(labels), { search: labels.length > 8, placeholder: m.searchLabels, stay: () => items(labels) })}
     >
       <span class="fname">${m.labels}</span>${value === null ? glyph(ICON.down, 'down') : html`<span class="fval">${value}</span>`}
     </button>
