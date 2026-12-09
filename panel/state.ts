@@ -1,7 +1,7 @@
 // The panel's state, and what survives a reload: each workspace's view and its last list.
 import type { OpenMenu } from './menu.ts'
 import { messages } from '../src/i18n.ts'
-import { DEFAULT_PREFS } from '../src/model.ts'
+import { DEFAULT_PREFS, readPrefs } from '../src/model.ts'
 import type { Prefs } from '../src/model.ts'
 import type { JsonValue } from 'orca'
 import { details } from './data.ts'
@@ -41,6 +41,7 @@ const DEFAULT_UI = () => ({
   view: 'board' as 'list' | 'board' | 'epics',
   /** How many days of closed tasks load: 7, 30, 90, or 0 for all. */
   closedDays: 7,
+  /** `label` is what older versions saved here; the label selection now lives in the shared preferences. */
   filters: {} as { status?: string; priority?: number; assignee?: string; label?: string; epic?: string; ready?: boolean }
 })
 
@@ -128,10 +129,16 @@ export async function loadPrefs() {
     // Unreadable: the defaults stand.
   }
   if (key !== prefsKey()) return false
-  const next: Prefs = { ...DEFAULT_PREFS, hideDone: Boolean((raw as Partial<Prefs> | null)?.hideDone) }
-  const same = next.hideDone === state.prefs.hideDone
+  // The full-screen view once saved one label in its own state; it moves into the shared selection.
+  const old = state.ui.filters.label
+  const next = readPrefs(raw, old)
+  if (old !== undefined) {
+    delete state.ui.filters.label
+    orca.storage.set(key, next as unknown as JsonValue).catch(() => {})
+  }
+  const same = next.hideDone === state.prefs.hideDone && next.labels.join('\n') === state.prefs.labels.join('\n')
   state.prefs = next
-  return !same
+  return !same || old !== undefined
 }
 
 /** Changes one preference and keeps it for this workspace. */

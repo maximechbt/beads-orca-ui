@@ -241,3 +241,69 @@ test('moving a shown column acts on the full order, so Done keeps its saved plac
   assert.deepEqual(model.moveColumn(full, 'blocked', 'todo'), ['blocked', 'todo', 'done', 'doing'])
   assert.deepEqual(model.moveColumn(full, 'todo', 'doing'), ['done', 'doing', 'todo', 'blocked'])
 })
+
+// ---------- the label selection ----------
+const lab = (id: string, status: string, labels: string[], extra: Partial<Bead> = {}) => mk(id, status, { labels, ...extra })
+const none = { hideDone: false, labels: [] as string[] }
+const shape = (v: { epics: { epic: Bead; children: Bead[] }[] }) => v.epics.map((e) => [e.epic.id, ids(e.children)])
+
+test('a bead shows when it carries any chosen label', () => {
+  const list = [lab('a', 'open', ['ui']), lab('b', 'open', ['api']), lab('c', 'open', ['db']), mk('d', 'open')]
+  const v = model.viewOf(list, undefined, { ...none, labels: ['ui', 'api'] })
+  assert.deepEqual(ids(v.beads), ['a', 'b'])
+  assert.equal(v.keeps(list[2]), false)
+  assert.equal(v.keeps(list[3]), false)
+  assert.deepEqual(ids(v.loose), ['a', 'b'])
+})
+
+test('an empty selection means All', () => {
+  const list = [lab('a', 'open', ['ui']), mk('d', 'open')]
+  assert.deepEqual(ids(model.viewOf(list, undefined, none).beads), ['a', 'd'])
+})
+
+test('Hide done and labels combine', () => {
+  const list = [lab('a', 'open', ['ui']), lab('b', 'closed', ['ui']), lab('c', 'open', ['db'])]
+  const v = model.viewOf(list, undefined, { hideDone: true, labels: ['ui'] })
+  assert.deepEqual(ids(v.beads), ['a'])
+  assert.equal(v.keeps(list[1]), false)
+})
+
+test('an epic shows when it carries a label itself, and then lists all its children', () => {
+  const list = [lab('E', 'open', ['ui'], { issue_type: 'epic' }), mk('k1', 'open', { parent: 'E' }), lab('k2', 'open', ['db'], { parent: 'E' })]
+  assert.deepEqual(shape(model.viewOf(list, undefined, { ...none, labels: ['ui'] })), [['E', ['k1', 'k2']]])
+})
+
+test('an epic matched through its children lists only the matching ones', () => {
+  const list = [
+    mk('E', 'open', { issue_type: 'epic' }),
+    lab('k1', 'open', ['ui'], { parent: 'E' }),
+    lab('k2', 'open', ['db'], { parent: 'E' }),
+    mk('F', 'open', { issue_type: 'epic' }),
+    lab('k3', 'open', ['db'], { parent: 'F' })
+  ]
+  const v = model.viewOf(list, undefined, { ...none, labels: ['ui'] })
+  assert.deepEqual(shape(v), [['E', ['k1']]])
+  assert.deepEqual(ids(v.beads), ['k1'])
+})
+
+test('a labelled epic that is done stays hidden under Hide done', () => {
+  const list = [lab('E', 'closed', ['ui'], { issue_type: 'epic' })]
+  assert.deepEqual(model.viewOf(list, undefined, { hideDone: true, labels: ['ui'] }).epics, [])
+})
+
+test('the labels on offer are those beads carry, sorted', () => {
+  assert.deepEqual(model.labelsIn([lab('a', 'open', ['b', 'a']), lab('c', 'open', ['a']), mk('d', 'open')]), ['a', 'b'])
+})
+
+test('a saved single label is read as a selection of one', () => {
+  assert.deepEqual(model.readPrefs(null, 'ui'), { hideDone: false, labels: ['ui'] })
+  assert.deepEqual(model.readPrefs({ hideDone: true, labels: ['a'] }, 'ui'), { hideDone: true, labels: ['a', 'ui'] })
+  assert.deepEqual(model.readPrefs({ labels: ['a', 'a', 7, ''] }), { hideDone: false, labels: ['a'] })
+  assert.deepEqual(model.readPrefs({ labels: 'junk' }), { hideDone: false, labels: [] })
+})
+
+test('labels no bead carries any more drop out of the selection', () => {
+  const list = [lab('a', 'open', ['ui'])]
+  assert.deepEqual(model.liveLabels(['ui', 'gone'], list), ['ui'])
+  assert.deepEqual(model.liveLabels(['gone'], list), [])
+})
