@@ -1,9 +1,9 @@
 // The big view's own pieces: its header (view tabs, search), its filter chips, the Epics view, and which view shows.
-import { byPriority, byEpic, byWorkOrder, isDone, sectionKeys, sectionOf } from '../../src/model.ts'
+import { byPriority, byWorkOrder, isDone, sectionKeys, sectionOf } from '../../src/model.ts'
 import type { SectionKey } from '../../src/model.ts'
 import { ICON, PRIORITY, STATUS } from '../glyphs.ts'
 import { back, open, openCreate, toggleMemory, newHere } from '../actions.ts'
-import { beads, epicFor, readySet, search, shownList, epicProgress } from '../data.ts'
+import { beads, epicFor, readySet, search, shownList, epicProgress, visible, visibleWithDone } from '../data.ts'
 import { anchorOf, glyph, html } from '../dom.ts'
 import { isOpen, openMenu } from '../menu.ts'
 import type { MenuItem } from '../menu.ts'
@@ -11,10 +11,12 @@ import { SyncButton, render } from '../render.ts'
 import { save, state, t } from '../state.ts'
 import type { Route } from '../state.ts'
 import { empty, listSkeleton, problemState, epicColor, groupGlyph, groupIcon, groupName, epicBar, wsName } from '../ui.ts'
+import { hideDoneBox } from '../hidedone.ts'
+import { clearLabels, labelChip } from '../labelchip.ts'
 import { boardView } from './board.ts'
-import { capped, statusGroups } from './list.ts'
+import { capped, emptyView, statusGroups } from './list.ts'
 
-export type Filters = { status?: SectionKey; priority?: number; assignee?: string; label?: string; epic?: string; ready?: boolean }
+export type Filters = { status?: SectionKey; priority?: number; assignee?: string; epic?: string; ready?: boolean }
 export type WideView = 'list' | 'board' | 'epics'
 
 /** The tasks the filters keep; an empty string asks for none (nobody assigned, no epic). */
@@ -26,7 +28,6 @@ export function applyFilters(list: Bead[]): Bead[] {
       (f.status === undefined || sectionOf(b, ready) === f.status) &&
       (f.priority === undefined || b.priority === f.priority) &&
       (f.assignee === undefined || (b.assignee ?? '') === f.assignee) &&
-      (f.label === undefined || (b.labels ?? []).includes(f.label)) &&
       (f.epic === undefined || (epicFor(b)?.id ?? '') === f.epic) &&
       (!f.ready || ready.has(b.id))
   )
@@ -46,29 +47,43 @@ export function wideView() {
   if (answer.problem) return problemState(answer.problem, answer.error)
   const m = t()
   const q = state.ui.query.trim()
-  const scope = applyFilters(q ? search(q) : beads())
-  const filtered = Object.keys(state.ui.filters).length > 0
-  if (!scope.length && (q || filtered))
-    return empty(ICON.search, q ? m.noMatch(q) : m.noFilterMatch, null, [
-      filtered ? html`<button class="btn" type="button" onClick=${() => setFilter(clearAll())}>${m.clearFilters}</button>` : null,
-      q ? html`<button class="btn" type="button" onClick=${() => openCreate(null, 'task', q)}>${glyph(ICON.add)}${m.createNamed(q)}</button>` : null
+  const v = visible()
+  const scope = applyFilters(q ? search(q).filter(v.keeps) : v.beads)
+  const filtered = narrowed()
+  if (!scope.length && q)
+    return empty(ICON.search, m.noMatch(q), null, [
+      filtered ? html`<button class="btn" type="button" onClick=${clearFilters}>${m.clearFilters}</button>` : null,
+      html`<button class="btn" type="button" onClick=${() => openCreate(null, 'task', q)}>${glyph(ICON.add)}${m.createNamed(q)}</button>`
     ])
   if (!scope.length)
-    return empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
+    return emptyView(applyFilters(visibleWithDone().beads).length > 0, filtered, clearFilters, () =>
+      empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
+    )
   if (state.ui.view === 'board') return boardView(scope)
   if (state.ui.view === 'epics') return epicsWide(scope)
   return q ? html`<div role="list" aria-label=${m.search}>${capped('search', scope.sort(byWorkOrder), readySet())}</div>` : statusGroups(scope, readySet())
 }
 
-const clearAll = (): Filters => ({ status: undefined, priority: undefined, assignee: undefined, label: undefined, epic: undefined, ready: undefined })
+const clearAll = (): Filters => ({ status: undefined, priority: undefined, assignee: undefined, epic: undefined, ready: undefined })
+
+/** Drops every filter, the label selection with them; Hide done stays as it is. */
+function clearFilters() {
+  if (state.prefs.labels.length) clearLabels()
+  setFilter(clearAll())
+}
+
+/** Whether any filter, the label selection included, narrows the view. */
+const narrowed = () => Object.keys(state.ui.filters).length > 0 || visible().labels.length > 0
 
 /** One section per epic: its progress, how its tasks split by state, then the tasks the filters keep. */
 function epicsWide(scope: Bead[]) {
   const m = t()
   const ready = readySet()
   const kept = new Set(scope.map((b) => b.id))
-  const { epics, loose } = byEpic(beads())
-  const filtered = Object.keys(state.ui.filters).length > 0 || Boolean(state.ui.query.trim())
+  const { epics, loose } = visible()
+  const filtered = narrowed() || Boolean(state.ui.query.trim())
+  // The epic's children are decided by the preferences; the other filters narrow them, a search only keeps its hits.
+  const kidsOf = (children: Bead[]) => (state.ui.query.trim() ? children.filter((c) => kept.has(c.id)) : applyFilters(children))
   const block = (key: string, head: unknown, kids: Bead[]) => html`
     <section key=${key} class="epic-block">
       ${head}
@@ -78,10 +93,10 @@ function epicsWide(scope: Bead[]) {
   return html`
     <div class="epics-wide">
       ${epics
-        .filter(({ epic, children }) => !filtered || kept.has(epic.id) || children.some((c) => kept.has(c.id)))
-        .map(({ epic, children, done: loadedDone }) => {
-          const kids = children.filter((c) => kept.has(c.id))
-          const { done, total } = epicProgress(epic.id, loadedDone, children.length)
+        .filter(({ epic, children }) => !filtered || kept.has(epic.id) || kidsOf(children).length > 0)
+        .map(({ epic, children, loaded }) => {
+          const kids = kidsOf(children)
+          const { done, total } = epicProgress(epic.id, loaded.done, loaded.total)
           const counts = sectionKeys(true)
             .filter((k) => k !== 'done' && !isDone({ status: k }))
             .map((k) => [k, children.filter((c) => sectionOf(c, ready) === k).length] as const)
@@ -159,7 +174,8 @@ export function WideHeader({ route, onSearch, onSearchKey }: { route: Route; onS
 /** What the current view shows, out of all it could: the board leaves epics out, so it counts without them. */
 function count() {
   const q = state.ui.query.trim()
-  const pool = state.ui.view === 'board' ? beads().filter((b) => b.issue_type !== 'epic') : beads()
+  const inView = visible().beads
+  const pool = state.ui.view === 'board' ? inView.filter((b) => b.issue_type !== 'epic') : inView
   return t().shownCount(applyFilters(q ? search(q).filter((b) => pool.includes(b)) : pool).length, pool.length)
 }
 
@@ -170,7 +186,6 @@ function FilterBar() {
   const all = beads()
   const ready = readySet()
   const people = [...new Set(all.map((b) => b.assignee).filter((x): x is string => Boolean(x)))].sort()
-  const labels = [...new Set(all.flatMap((b) => b.labels ?? []))].sort()
   const epics = all.filter((b) => b.issue_type === 'epic').sort(byPriority)
   const epicTitle = (id: string) => epics.find((e) => e.id === id)?.title ?? id
   const chip = (key: string, label: string, value: string | null, items: () => MenuItem[], clear: Filters, search = false) =>
@@ -186,7 +201,7 @@ function FilterBar() {
       </button>
       ${value === null ? null : html`<button type="button" class="x" aria-label=${`${m.clear} ${label}`} onClick=${() => setFilter(clear)} dangerouslySetInnerHTML=${{ __html: ICON.close }} />`}
     </span>`
-  const active = Object.keys(f).length
+  const active = narrowed()
   return html`
     <div class="filters" role="toolbar" aria-label=${m.filters}>
       ${chip(
@@ -221,16 +236,7 @@ function FilterBar() {
         { assignee: undefined },
         people.length > 8
       )}
-      ${labels.length
-        ? chip(
-            'label',
-            m.labels,
-            f.label ?? null,
-            () => labels.map((l) => ({ label: l, check: f.label === l, run: () => setFilter({ label: l }) })),
-            { label: undefined },
-            labels.length > 8
-          )
-        : null}
+      ${labelChip()}
       ${epics.length
         ? chip(
             'epic',
@@ -248,7 +254,8 @@ function FilterBar() {
       <button key="ready" type="button" class=${`fchip toggle${f.ready ? ' on' : ''}`} aria-pressed=${String(Boolean(f.ready))} onClick=${() => setFilter({ ready: f.ready ? undefined : true })}>
         ${glyph(STATUS.open, 'st open')}${m.readyOnly}
       </button>
-      ${active ? html`<button key="clear" type="button" class="btn ghost sm" onClick=${() => setFilter(clearAll())}>${m.clearFilters}</button>` : null}
+      ${active ? html`<button key="clear" type="button" class="btn ghost sm" onClick=${clearFilters}>${m.clearFilters}</button>` : null}
+      ${hideDoneBox()}
       <span class="fcount num">${count()}</span>
     </div>
   `

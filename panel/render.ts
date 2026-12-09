@@ -3,8 +3,10 @@
 import { byWorkOrder } from '../src/model.ts'
 import { ICON } from './glyphs.ts'
 import { open, openBoard, openCreate, sync, toggleMemory, newHere } from './actions.ts'
-import { beads, lookups, readySet, search, searchOlder } from './data.ts'
+import { lookups, readySet, search, searchOlder, visible } from './data.ts'
 import { glyph, html, valueOf } from './dom.ts'
+import { hideDoneBox } from './hidedone.ts'
+import { labelChip } from './labelchip.ts'
 import { Menu } from './menu.ts'
 import { routeOf, save, state, t, WIDE } from './state.ts'
 import type { Route } from './state.ts'
@@ -124,19 +126,19 @@ function onSearchKey(e: KeyboardEvent) {
   // Enter opens the first match, or creates the task when nothing matches.
   const q = state.ui.query.trim()
   if (e.key !== 'Enter' || !q) return
-  const found = search(q).sort(byWorkOrder)
+  const found = search(q).filter(visible().keeps).sort(byWorkOrder)
   if (found.length) open(found[0].id)
   else openCreate(null, 'task', q)
 }
 
 function Tabs({ hidden }: { hidden: boolean }) {
   const m = t()
-  const all = beads()
+  const v = visible()
   const ready = readySet()
   const tabs = [
-    ['all', m.all, all.length],
-    ['ready', m.ready, all.filter((b) => ready.has(b.id)).length],
-    ['epics', m.epics, all.filter((b) => b.issue_type === 'epic').length]
+    ['all', m.all, v.beads.length],
+    ['ready', m.ready, v.beads.filter((b) => ready.has(b.id)).length],
+    ['epics', m.epics, v.epics.length]
   ] as const
   const select = (id: (typeof tabs)[number][0]) => () => {
     state.ui.tab = id
@@ -152,6 +154,10 @@ function Tabs({ hidden }: { hidden: boolean }) {
           ${label}${state.list ? html`<span class="num">${count}</span>` : null}
         </button>`
       )}
+      <div class="tab-tools">
+        ${labelChip()}
+        ${hideDoneBox()}
+      </div>
     </div>
   `
 }

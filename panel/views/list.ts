@@ -1,10 +1,11 @@
 // The list: All grouped by state, Ready, Epics, and search results.
-import { byPriority, sections, byWorkOrder, byEpic, isCustom, isDoing } from '../../src/model.ts'
+import { byPriority, sections, byWorkOrder, isCustom, isDoing } from '../../src/model.ts'
 import { ICON, STATUS } from '../glyphs.ts'
 import { open, openCreate } from '../actions.ts'
-import { beads, epicFor, readySet, search, shortId, shownList, titleOf, epicProgress } from '../data.ts'
+import { epicFor, readySet, search, visible, visibleWithDone, shortId, shownList, titleOf, epicProgress } from '../data.ts'
 import { glyph, html, memo } from '../dom.ts'
 import type { Child } from '../dom.ts'
+import { clearLabels } from '../labelchip.ts'
 import { render } from '../render.ts'
 import { save, state, t, WIDE } from '../state.ts'
 import { avatar, empty, listSkeleton, prioGlyph, problemState, statusGlyph, statusKind, statusLabel, swatch, moreButton, groupName, groupGlyph, shortDate, typeMark, epicColor, epicBar, doneWindow, olderDone } from '../ui.ts'
@@ -50,20 +51,30 @@ export function listView() {
   const ready = readySet()
   const q = state.ui.query.trim()
   if (q) {
-    const found = search(q).sort(byWorkOrder)
+    const found = search(q).filter(visible().keeps).sort(byWorkOrder)
     if (!found.length)
       return empty(ICON.search, m.noMatch(q), null, html`<button class="btn" type="button" onClick=${() => openCreate(null, 'task', q)}>${glyph(ICON.add)}${m.createNamed(q)}</button>`)
     return html`<div role="list" aria-label=${m.search}>${capped('search', found, ready)}</div>`
   }
   if (state.ui.tab === 'ready') {
-    const list = answer.beads.filter((b) => ready.has(b.id)).sort(byPriority)
-    if (!list.length) return empty(ICON.pause, m.nothingReady, m.nothingReadyHint)
+    const list = visible().beads.filter((b) => ready.has(b.id)).sort(byPriority)
+    if (!list.length) return emptyView(visibleWithDone().beads.some((b) => ready.has(b.id)), visible().labels.length > 0, clearLabels, () => empty(ICON.pause, m.nothingReady, m.nothingReadyHint))
     return html`<div role="list" aria-label=${m.ready}>${capped('ready', list, ready, { status: false })}</div>`
   }
   if (state.ui.tab === 'epics') return epicsView(ready)
-  if (!answer.beads.length)
-    return empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
-  return statusGroups(answer.beads, ready)
+  const shownBeads = visible().beads
+  if (!shownBeads.length)
+    return emptyView(visibleWithDone().beads.length > 0, visible().labels.length > 0, clearLabels, () =>
+      empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
+    )
+  return statusGroups(shownBeads, ready)
+}
+
+/** The empty state of a view. "Everything here is done" when Hide done alone emptied it (`wouldShow`: it has rows with Hide done off), whatever else narrows it; else a no-match state with a way out when `narrowed`; else `fallback`. */
+export function emptyView(wouldShow: boolean, narrowed: boolean, clear: () => void, fallback: () => Child) {
+  if (state.prefs.hideDone && wouldShow) return empty(ICON.layers, t().allDone, t().allDoneHint)
+  if (narrowed) return empty(ICON.search, t().noFilterMatch, null, html`<button class="btn" type="button" onClick=${clear}>${t().clearFilters}</button>`)
+  return fallback()
 }
 
 /** Tasks grouped by state under folding headers: All in the panel, the list in the big view. */
@@ -140,9 +151,11 @@ const Row = memo(({ b, ready, inEpic, status, cursor, started }: RowProps) => {
 
 function epicsView(ready: Set<string>) {
   const m = t()
-  const { epics, loose } = byEpic(beads())
+  const { epics, loose, labels } = visible()
   if (!epics.length)
-    return empty(ICON.layers, m.noEpics, m.noEpicsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null, 'epic')}>${glyph(ICON.add)}${m.newEpic}</button>`)
+    return emptyView(visibleWithDone().epics.length > 0, labels.length > 0, clearLabels, () =>
+      empty(ICON.layers, m.noEpics, m.noEpicsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null, 'epic')}>${glyph(ICON.add)}${m.newEpic}</button>`)
+    )
   const block = (key: string, head: Child, kids: Bead[], acts: Child) => {
     const isOpen = Boolean(state.ui.epicsOpen[key])
     const toggle = () => {
@@ -159,8 +172,8 @@ function epicsView(ready: Set<string>) {
   }
   return html`
     <div>
-      ${epics.map(({ epic, children, done: loadedDone }) => {
-        const { done, total } = epicProgress(epic.id, loadedDone, children.length)
+      ${epics.map(({ epic, children, loaded }) => {
+        const { done, total } = epicProgress(epic.id, loaded.done, loaded.total)
         return block(
           epic.id,
           [

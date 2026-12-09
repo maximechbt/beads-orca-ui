@@ -6,7 +6,7 @@ import { loadTargets, prefetch, refresh, switchWorkspace } from './data.ts'
 import { searchBox } from './dom.ts'
 import { closeMenu } from './menu.ts'
 import { render } from './render.ts'
-import { restore, routeOf, save, state, WIDE } from './state.ts'
+import { loadPrefs, restore, routeOf, save, state, WIDE } from './state.ts'
 
 const typing = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
@@ -89,6 +89,8 @@ orca.on?.('workspace.changed', () => {
 
 // Agents are what move tasks around: reload when one changes state.
 orca.on?.('agent.status.changed', refresh)
+// The other view may have changed the preferences; storage has no change events.
+window.addEventListener('focus', () => void loadPrefs().then((changed) => changed && render()))
 
 // The footer's "updated 2 minutes ago".
 setInterval(() => !state.reloading && render(), 30_000)

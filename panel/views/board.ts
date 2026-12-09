@@ -1,6 +1,6 @@
 // The board, in the big view: one column per state, a card per task; dropping a card on a column changes its state.
 import type { JsonValue } from 'orca'
-import { byWorkOrder, moveColumn, orderColumns, sections } from '../../src/model.ts'
+import { boardColumns, byWorkOrder, moveColumn, sections } from '../../src/model.ts'
 import type { SectionKey } from '../../src/model.ts'
 import { ICON } from '../glyphs.ts'
 import { open } from '../actions.ts'
@@ -66,7 +66,8 @@ export function boardView(scope: Bead[]) {
   const ready = readySet()
   // Todo first, as work flows left to right.
   const groups = new Map(sections(scope.filter((b) => b.issue_type !== 'epic'), ready, true))
-  const order = orderColumns([...groups.keys()], savedOrder())
+  // Under Hide done the done columns are left out, yet moves act on the whole saved order.
+  const { full, shown: order } = boardColumns([...groups.keys()], savedOrder(), state.prefs.hideDone)
   return html`
     <div class="board">
       ${order.map((key, i) => {
@@ -77,7 +78,7 @@ export function boardView(scope: Bead[]) {
           if (movingCol) {
             const from = movingCol
             movingCol = over = null
-            return from !== key ? saveOrder(moveColumn(order, from, key)) : render()
+            return from !== key ? saveOrder(moveColumn(full, from, key)) : render()
           }
           const d = dragging
           dragging = over = null
@@ -115,7 +116,7 @@ export function boardView(scope: Bead[]) {
                 aria-label=${m.columnMenu(groupName(key))}
                 aria-haspopup="menu"
                 aria-expanded=${String(isOpen(`col:${key}`))}
-                onClick=${(e: Event) => openMenu(anchorOf(e), columnMenu(order, i))}
+                onClick=${(e: Event) => openMenu(anchorOf(e), columnMenu(full, order, i))}
                 dangerouslySetInnerHTML=${{ __html: ICON.more }}
               />
             </h2>
@@ -132,12 +133,12 @@ export function boardView(scope: Bead[]) {
 }
 
 /** Moving a column without dragging it: left, right, or back to the default order. */
-function columnMenu(order: SectionKey[], i: number): MenuItem[] {
+function columnMenu(full: SectionKey[], order: SectionKey[], i: number): MenuItem[] {
   const m = t()
   const key = order[i]
   return ([
-    i > 0 ? { label: m.moveLeft, run: () => saveOrder(moveColumn(order, key, order[i - 1])) } : null,
-    i < order.length - 1 ? { label: m.moveRight, run: () => saveOrder(moveColumn(order, key, order[i + 1])) } : null,
+    i > 0 ? { label: m.moveLeft, run: () => saveOrder(moveColumn(full, key, order[i - 1])) } : null,
+    i < order.length - 1 ? { label: m.moveRight, run: () => saveOrder(moveColumn(full, key, order[i + 1])) } : null,
     ...(saved?.order.length ? (['sep', { label: m.defaultOrder, icon: ICON.refresh, run: () => saveOrder(null) }] as MenuItem[]) : [])
   ] as (MenuItem | null)[]).filter((x) => x !== null)
 }

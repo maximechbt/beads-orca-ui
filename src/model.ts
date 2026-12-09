@@ -107,6 +107,15 @@ export function orderColumns(keys: SectionKey[], saved: string[]): SectionKey[] 
   return out
 }
 
+/** A board column that holds finished work: Done, or a custom status in the done category. */
+export const isDoneColumn = (key: SectionKey) => key === 'done' || (isCustom(key) && categoryOf(key) === 'done')
+
+/** The board's columns: `full` is the saved order of every column; `shown` leaves the done ones out under Hide done. Moves act on `full`. */
+export function boardColumns(keys: SectionKey[], saved: string[], hideDone: boolean) {
+  const full = orderColumns(keys, saved)
+  return { full, shown: hideDone ? full.filter((k) => !isDoneColumn(k)) : full }
+}
+
 /** Moves column `from` to where `to` is: past it when it came from the left, before it from the right. */
 export function moveColumn(order: SectionKey[], from: SectionKey, to: SectionKey): SectionKey[] {
   const out = order.filter((k) => k !== from)
@@ -160,6 +169,63 @@ export function byEpic(beads: Bead[]) {
       return { epic, children: kids, done: kids.filter(isDone).length }
     })
   return { epics, loose: loose.sort(byWorkOrder) }
+}
+
+/** The Label filter's "No label" choice: the beads carrying no label. No real label is empty. */
+export const NO_LABEL = ''
+
+/** What the person chose to see: finished work left out, and only the beads carrying one of `labels` (none chosen means all). One record per workspace, read by every surface. */
+export type Prefs = { hideDone: boolean; labels: string[] }
+
+export const DEFAULT_PREFS: Prefs = { hideDone: false, labels: [] }
+
+/** The saved preferences, sound whatever was stored; a single label saved before selections existed counts as a selection of one. */
+export function readPrefs(raw: unknown, legacyLabel?: string): Prefs {
+  const saved = (raw ?? {}) as { hideDone?: unknown; labels?: unknown }
+  const labels = Array.isArray(saved.labels) ? saved.labels : []
+  const all = typeof legacyLabel === 'string' ? [...labels, legacyLabel] : labels
+  return { hideDone: Boolean(saved.hideDone), labels: [...new Set(all.filter((l): l is string => typeof l === 'string'))] }
+}
+
+/** Every label some bead carries, sorted: what the Label filter offers. */
+export const labelsIn = (beads: Bead[]) => [...new Set(beads.flatMap((b) => b.labels ?? []))].sort()
+
+/** The chosen labels that are on offer now, No label among them while any bead has a label; the stored selection stays whole. With none on offer the selection means All, so no view is left without a way out. */
+export const effectiveLabels = (selected: string[], beads: Bead[]) => {
+  const offered = new Set(labelsIn(beads))
+  if (offered.size) offered.add(NO_LABEL)
+  return selected.filter((l) => offered.has(l))
+}
+
+/** Whether two sets of preferences say the same. */
+export const samePrefs = (a: Prefs, b: Prefs) => a.hideDone === b.hideDone && a.labels.length === b.labels.length && a.labels.every((l, i) => l === b.labels[i])
+
+/** bd's counts over every child an epic ever had, by epic id. */
+export type Progress = Record<string, { done: number; total: number }>
+
+/** An epic is done when it is closed itself, or bd says every child it ever had is done. One with no children is not. */
+function epicDone(epic: Bead, kids: Bead[], progress: Progress | undefined) {
+  if (isDone(epic)) return true
+  const { done, total } = progress?.[epic.id] ?? { done: kids.filter(isDone).length, total: kids.length }
+  return total > 0 && done === total
+}
+
+/** What a view shows of these beads under the preferences: the beads, the effective `labels`, the epics, and a test for any one bead (search finds older ones). Each epic lists the children it shows and carries its unfiltered progress, `loaded`. An epic shows when it or a child carries a chosen label: it lists every child when it carries one itself, only the matching ones otherwise. */
+export function viewOf(beads: Bead[], progress: Progress | undefined, prefs: Prefs) {
+  const all = byEpic(beads)
+  const labels = effectiveLabels(prefs.labels, beads)
+  const chosen = new Set(labels)
+  const carries = (b: Bead) => !chosen.size || (b.labels?.length ? b.labels.some((l) => chosen.has(l)) : chosen.has(NO_LABEL))
+  const whole = all.epics.map((e) => ({ ...e, loaded: { done: e.done, total: e.children.length } }))
+  if (!prefs.hideDone && !chosen.size) return { beads, labels, epics: whole, loose: all.loose, keeps: () => true }
+  const hidden = prefs.hideDone ? new Set(all.epics.filter((e) => epicDone(e.epic, e.children, progress)).map((e) => e.epic.id)) : new Set<string>()
+  const live = (b: Bead) => !(prefs.hideDone && isDone(b)) && !hidden.has(b.id)
+  const keeps = (b: Bead) => live(b) && carries(b)
+  const epics = whole
+    .filter((e) => !hidden.has(e.epic.id))
+    .map((e) => ({ ...e, children: e.children.filter((c) => live(c) && (carries(e.epic) || carries(c))) }))
+    .filter((e) => carries(e.epic) || e.children.length > 0)
+  return { beads: beads.filter(keeps), labels, epics, loose: all.loose.filter(keeps), keeps }
 }
 
 /** The id prefix every bead shares (`demo-`), so rows can show only what tells them apart. */

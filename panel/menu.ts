@@ -8,8 +8,8 @@ import { useLayoutEffect, useRef, useState } from './vendor/preact.js'
 /** One entry, or a separator line. */
 export type MenuItem = { label: string; run: () => unknown; icon?: string; iconClass?: string; hint?: string; check?: boolean } | 'sep'
 
-/** `search` adds a filter field; `create` turns what was typed into an item, for values no list holds: a name, a label, a date. */
-export type MenuOpts = { search?: boolean; placeholder?: string; create?: (q: string) => MenuItem | null }
+/** `search` adds a filter field; `create` turns what was typed into an item, for values no list holds: a name, a label, a date. `stay` keeps the menu open on a pick, to tick several items: it gives the items again, with their new checks. */
+export type MenuOpts = { search?: boolean; placeholder?: string; create?: (q: string) => MenuItem | null; stay?: () => MenuItem[] }
 
 export type OpenMenu = { seq: number; anchor: HTMLElement; anchorKey?: string; items: MenuItem[]; opts: MenuOpts }
 
@@ -36,7 +36,7 @@ export const isOpen = (k: string) => state.menu?.anchorKey === k
 /** A menu over thousands of tasks draws the first ones; typing narrows the rest. */
 const MAX = 100
 
-/** Arrows move, Enter picks, Esc closes. */
+/** Arrows move, Enter or Space picks, Esc closes. */
 export function Menu({ anchor, items, opts }: OpenMenu) {
   const m = t()
   const [q, setQ] = useState('')
@@ -73,8 +73,13 @@ export function Menu({ anchor, items, opts }: OpenMenu) {
     e.stopPropagation()
   }
   const pick = (run: () => unknown) => () => {
-    closeMenu()
+    if (!opts.stay) {
+      closeMenu()
+      return run()
+    }
     run()
+    if (state.menu) state.menu = { ...state.menu, items: opts.stay() }
+    render()
   }
 
   return html`
@@ -93,7 +98,7 @@ export function Menu({ anchor, items, opts }: OpenMenu) {
           ? visible.map((it, i) =>
               it === 'sep'
                 ? html`<div key=${`sep${i}`} class="sep" role="separator" />`
-                : html`<button key=${`${i}:${it.label}`} class="mi" type="button" role="menuitem" onClick=${pick(it.run)}>
+                : html`<button key=${`${i}:${it.label}`} class="mi" type="button" role=${opts.stay ? 'menuitemcheckbox' : 'menuitem'} aria-checked=${opts.stay ? String(Boolean(it.check)) : undefined} onClick=${pick(it.run)}>
                     ${it.icon ? glyph(it.icon, it.iconClass ?? 'muted') : null}
                     <span class="t">${it.label}</span>
                     ${it.hint ? html`<span class="kbd num">${it.hint}</span>` : null}

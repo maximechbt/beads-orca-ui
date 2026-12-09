@@ -1,6 +1,8 @@
 // The panel's state, and what survives a reload: each workspace's view and its last list.
 import type { OpenMenu } from './menu.ts'
 import { messages } from '../src/i18n.ts'
+import { DEFAULT_PREFS, readPrefs, samePrefs } from '../src/model.ts'
+import type { Prefs } from '../src/model.ts'
 import type { JsonValue } from 'orca'
 import { details } from './data.ts'
 import { resetShown } from './views/list.ts'
@@ -39,6 +41,7 @@ const DEFAULT_UI = () => ({
   view: 'board' as 'list' | 'board' | 'epics',
   /** How many days of closed tasks load: 7, 30, 90, or 0 for all. */
   closedDays: 7,
+  /** `label` is what older versions saved here; the label selection now lives in the shared preferences. */
   filters: {} as { status?: string; priority?: number; assignee?: string; label?: string; epic?: string; ready?: boolean }
 })
 
@@ -50,6 +53,8 @@ export const state = {
   /** The workspace path the view and its cache belong to; undefined until one is known. */
   ws: undefined as string | null | undefined,
   ui: DEFAULT_UI(),
+  /** What the person leaves out of view, shared by the panel and the big view; kept apart from `ui`, which each keeps its own. */
+  prefs: { ...DEFAULT_PREFS } as Prefs,
   list: null as ListAnswer | null,
   loadedAt: null as number | null,
   detail: null as Detail | null,
@@ -111,6 +116,51 @@ export function save() {
   }, 300)
 }
 
+const prefsKey = () => `prefs:${state.ws ?? ''}`
+
+/** Reads the workspace's preferences; the other view may have changed them since. Returns whether they differ. */
+export async function loadPrefs() {
+  if (state.ws === undefined) return false
+  await prefsWrite
+  const key = prefsKey()
+  let raw: unknown = null
+  try {
+    raw = await orca.storage.get(key)
+  } catch {
+    // Unreadable: the defaults stand.
+  }
+  if (key !== prefsKey()) return false
+  // The full-screen view once saved one label in its own state; it moves into the shared selection.
+  const old = state.ui.filters.label
+  const next = readPrefs(raw, old)
+  if (old !== undefined) {
+    delete state.ui.filters.label
+    save()
+    orca.storage.set(key, next as unknown as JsonValue).catch(() => {})
+  }
+  const same = samePrefs(next, state.prefs)
+  state.prefs = next
+  return !same || old !== undefined
+}
+
+let prefsWrite: Promise<unknown> = Promise.resolve()
+
+/** Changes some preferences at once, and keeps them for this workspace: the stored record is read and only the changed fields written, so the other view's change survives. */
+export function setPrefs(change: Partial<Prefs>) {
+  state.prefs = { ...state.prefs, ...change }
+  const key = prefsKey()
+  const write = async () => {
+    let raw: unknown = null
+    try {
+      raw = await orca.storage.get(key)
+    } catch {
+      // Unreadable: the change is written over the defaults.
+    }
+    await orca.storage.set(key, { ...readPrefs(raw), ...change } as unknown as JsonValue)
+  }
+  prefsWrite = prefsWrite.then(write).catch(() => {})
+}
+
 const listKey = (ws: string) => `list:${ws}`
 /** Changes when the tasks do: a large list is written only then, not on every press. */
 
@@ -134,6 +184,7 @@ export function useWorkspace(ws: string | null) {
   const saved = cache.byWs[ws ?? '']
   state.ws = ws
   state.ui = { ...DEFAULT_UI(), ...(saved?.ui ?? {}) }
+  state.prefs = { ...DEFAULT_PREFS }
   state.list = saved?.list ?? null
   state.loadedAt = saved?.loadedAt ?? null
   state.detail = saved?.detail ?? null
@@ -155,6 +206,7 @@ export async function restore() {
   }
   if (cache.last === null || cache.last === undefined) return
   useWorkspace(cache.last)
+  await loadPrefs()
   try {
     const list = await orca.storage.get(listKey(cache.last))
     if (list && typeof list === 'object' && 'beads' in list) state.list = list as unknown as ListAnswer
