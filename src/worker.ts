@@ -24,7 +24,10 @@ async function focused(orca: OrcaWorkerApi): Promise<{ ws: Workspace | null; all
   const ctx = await orca.host.call('workspace.readContext')
   if (!ctx) return { ws: null, all: [] }
   const { workspaces } = await orca.host.call('workspace.list')
-  // readContext has no path: match on branch, and on name when several repos share a branch.
+  // readContext's workspaceId is the id workspace.list gives: the only sure match, since many repos sit on `main` named `main`.
+  const byId = ctx.workspaceId ? workspaces.find((w) => w.id === ctx.workspaceId) : undefined
+  if (byId) return { ws: byId, all: workspaces }
+  // Without an id, readContext has no path: match on branch, and on name when several repos share a branch.
   const sameBranch = workspaces.filter((w) => w.branch === ctx.branch)
   return { ws: sameBranch.find((w) => w.name === ctx.displayName) ?? sameBranch[0] ?? null, all: workspaces }
 }

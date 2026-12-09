@@ -80,6 +80,23 @@ test('names the focused workspace without running bd, null when none is', async 
   assert.deepEqual(await worker.request('beads.workspace'), { workspace: '/w' })
 })
 
+test('follows the focused workspace by id when several repos share its branch and name', async () => {
+  // Orca names a workspace after its branch: many repos on `main` show as `main`, and only the id tells them apart.
+  const onMain = (id: string) => ({ ...ws(id, 'main'), branch: 'main' })
+  const shared = { workspaces: [onMain('a::/first'), onMain('b::/second'), onMain('c::/third')], truncated: false }
+  const focus = (workspaceId?: string) =>
+    mountWorker(main, { host: mockHost({ results: { 'workspace.readContext': { workspaceId, branch: 'main', displayName: 'main', terminals: [] }, 'workspace.list': shared } }) })
+  for (const [id, path] of [['b::/second', '/second'], ['c::/third', '/third'], ['a::/first', '/first']]) {
+    const worker = await focus(id)
+    assert.deepEqual(await worker.request('beads.workspace'), { workspace: path })
+    await worker.deactivate()
+  }
+  // Without an id (an older Orca), it still matches on branch and name.
+  const old = await focus(undefined)
+  assert.deepEqual(await old.request('beads.workspace'), { workspace: '/first' })
+  await old.deactivate()
+})
+
 test('offers the focused worktree first, never one Orca cannot tie to its repository', async () => {
   // '/w' is not a real Orca worktree here, so its repository is unknown: only the focused one is offered.
   const host = mockHost({ results: { 'workspace.readContext': context, 'workspace.list': list } })
