@@ -1,8 +1,9 @@
 // The list: All grouped by state, Ready, Epics, and search results.
-import { byPriority, sections, byWorkOrder, byEpic, isCustom, isDoing } from '../../src/model.ts'
+import { byPriority, sections, byWorkOrder, byEpic, isCustom, isDoing, visibleEpics, sectionKeys, sectionOf, isDone } from '../../src/model.ts'
+import type { EpicGroup } from '../../src/model.ts'
 import { ICON, STATUS } from '../glyphs.ts'
 import { open, openCreate } from '../actions.ts'
-import { beads, epicFor, readySet, search, shortId, shownList, titleOf, epicProgress } from '../data.ts'
+import { beads, byId, epicFor, readySet, search, shortId, shownList, titleOf, epicProgress } from '../data.ts'
 import { glyph, html, memo } from '../dom.ts'
 import type { Child } from '../dom.ts'
 import { render } from '../render.ts'
@@ -53,6 +54,7 @@ export function listView() {
     const found = search(q).sort(byWorkOrder)
     if (!found.length)
       return empty(ICON.search, m.noMatch(q), null, html`<button class="btn" type="button" onClick=${() => openCreate(null, 'task', q)}>${glyph(ICON.add)}${m.createNamed(q)}</button>`)
+    if (state.ui.tab === 'epics') return epicsView(ready, found)
     return html`<div role="list" aria-label=${m.search}>${capped('search', found, ready)}</div>`
   }
   if (state.ui.tab === 'ready') {
@@ -138,52 +140,82 @@ const Row = memo(({ b, ready, inEpic, status, cursor, started }: RowProps) => {
   `
 })
 
-function epicsView(ready: Set<string>) {
+// A search reveals its matches without overwriting the user's saved expansion state.
+let lastScope = ''
+const collapsedMatches = new Set<string>()
+
+/** Both views share the same tree. The sidebar and board remember expansion separately. */
+export function epicsView(ready: Set<string>, matches?: Bead[]) {
   const m = t()
-  const { epics, loose } = byEpic(beads())
-  if (!epics.length)
+  const kept = matches && new Set(matches.map(b => b.id))
+  const scope = kept ? JSON.stringify([state.ws, state.ui.query, state.ui.filters]) : ''
+  if (scope !== lastScope) {
+    lastScope = scope
+    collapsedMatches.clear()
+  }
+  // A search may also return older completed work outside the current window.
+  const all = beads()
+  const older = matches?.filter(b => !byId().has(b.id))
+  const { epics, loose } = byEpic(older?.length ? [...all, ...older] : all)
+  if (!epics.length && !matches && !WIDE)
     return empty(ICON.layers, m.noEpics, m.noEpicsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null, 'epic')}>${glyph(ICON.add)}${m.newEpic}</button>`)
-  const block = (key: string, head: Child, kids: Bead[], acts: Child) => {
-    const isOpen = Boolean(state.ui.epicsOpen[key])
+  const visible = (kids: Bead[]) => kept ? kids.filter(b => kept.has(b.id)) : kids
+  const roots = kept ? visibleEpics(epics, kept) : epics
+  const outside = visible(loose)
+  const draw = (group: EpicGroup | null, nested = false): Child => {
+    const epic = group?.epic
+    const id = epic?.id ?? '__none'
+    const key = (WIDE ? 'ew:' : 'e:') + id
+    // Existing sidebar preferences use the unprefixed id.
+    const savedKey = WIDE ? key : id
+    const kids = group ? visible(group.children) : outside
+    const sub = group?.subepics ?? []
+    const title = epic?.title ?? m.noEpic
+    const { done, total } = group
+      ? epicProgress(id, group.done, group.total)
+      : { done: 0, total: outside.length }
+    const count = epic && total ? `${done}/${total}` : String(total)
+    const defaultOpen = !nested && (WIDE || sub.length > 0)
+    const expanded = kept ? !collapsedMatches.has(key) : (state.ui.epicsOpen[savedKey] ?? defaultOpen)
     const toggle = () => {
-      state.ui.epicsOpen = { ...state.ui.epicsOpen, [key]: !isOpen }
+      if (kept) {
+        if (expanded) collapsedMatches.add(key)
+        else collapsedMatches.delete(key)
+        render()
+        return
+      }
+      state.ui.epicsOpen = { ...state.ui.epicsOpen, [savedKey]: !expanded }
       render()
       save()
     }
+    const mark = html`<span style=${epic ? `color:${epicColor(id)}` : ''} class=${epic ? '' : 'muted'} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: epic ? ICON.epic : ICON.layers }} />`
+    const bar = epic && total ? epicBar(epic, done, total) : null
+    const add = epic && html`<button class="btn ghost sm" type="button" onClick=${() => openCreate({ id, title })}>${glyph(ICON.add)}${m.addBead}</button>`
+    const counts = WIDE && group ? sectionKeys(true)
+      .filter(k => k !== 'done' && !isDone({ status: k }))
+      .map(k => [k, group.children.filter(c => sectionOf(c, ready) === k).length] as const)
+      .filter(([, n]) => n) : []
     return html`
-      <section key=${key}>
-        <button class="epic-h" type="button" data-k=${`e:${key}`} aria-expanded=${String(isOpen)} onClick=${toggle}>${glyph(ICON.chevron, 'chev')}${head}</button>
-        ${isOpen ? [html`<div role="list">${capped(`e:${key}`, kids, ready, { inEpic: true })}</div>`, acts] : null}
+      <section key=${key} data-epic=${id} class=${WIDE ? 'epic-block' : 'epic-side'}>
+        ${WIDE ? html`<div class="epic-head">
+          <button type="button" class="epic-fold" data-k=${key} aria-expanded=${String(expanded)} aria-label=${title} onClick=${toggle}>${glyph(ICON.chevron, 'chev')}</button>
+          ${epic ? html`<button type="button" class="epic-title" title=${title} onClick=${() => open(id)}>${mark}<span class="t">${title}</span></button>`
+            : html`<span class="epic-title">${mark}<span class="t">${title}</span></span>`}
+          <span class="epic-counts">${counts.map(([k, n]) => html`<span key=${k} title=${groupName(k)}>${groupGlyph(k)}${n}</span>`)}</span>
+          <span class="epic-progress">${bar}<span class="num">${count}</span></span>
+          ${add}
+        </div>` : html`<button class="epic-h" type="button" data-k=${key} title=${title} aria-expanded=${String(expanded)} onClick=${toggle}>
+          ${glyph(ICON.chevron, 'chev')}${mark}<span class="title">${title}</span><span class="muted num">${count}</span>${bar}
+        </button>`}
+        ${expanded && sub.length ? html`<div class="epic-branches">${sub.map(child => draw(child, true))}</div>` : null}
+        ${expanded && kids.length ? html`<div role="list">${capped(key, kids, ready, { inEpic: true })}</div>` : null}
+        ${expanded && WIDE && !sub.length && !kids.length && !total ? html`<p class="empty-line epic-empty">${m.noChildren}</p>` : null}
+        ${expanded && epic && !WIDE ? html`<div class="epic-acts">
+          <button class="btn ghost sm" type="button" onClick=${() => open(id)}>${glyph(ICON.layers)}${m.epicDetail}</button>
+          ${add}
+        </div>` : null}
       </section>
     `
   }
-  return html`
-    <div>
-      ${epics.map(({ epic, children, done: loadedDone }) => {
-        const { done, total } = epicProgress(epic.id, loadedDone, children.length)
-        return block(
-          epic.id,
-          [
-            html`<span style=${`color:${epicColor(epic.id)}`} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICON.epic }} />`,
-            html`<span class="title">${epic.title}</span>`,
-            html`<span class="muted num">${total ? `${done}/${total}` : '0'}</span>`,
-            total ? epicBar(epic, done, total) : null
-          ],
-          children,
-          html`<div class="epic-acts">
-            <button class="btn ghost sm" type="button" onClick=${() => open(epic.id)}>${glyph(ICON.layers)}${m.epicDetail}</button>
-            <button class="btn ghost sm" type="button" onClick=${() => openCreate({ id: epic.id, title: epic.title })}>${glyph(ICON.add)}${m.addBead}</button>
-          </div>`
-        )
-      })}
-      ${loose.length
-        ? block(
-            '__none',
-            [html`<span class="muted" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICON.layers }} />`, html`<span class="title">${m.noEpic}</span>`, html`<span class="muted num">${loose.length}</span>`],
-            loose,
-            null
-          )
-        : null}
-    </div>
-  `
+  return html`<div class=${WIDE ? 'epics-wide' : 'epic-tree'}>${roots.map(g => draw(g))}${outside.length ? draw(null) : null}</div>`
 }

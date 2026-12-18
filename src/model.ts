@@ -131,7 +131,7 @@ export const byWorkOrder = (a: Bead, b: Bead) => rank(a) - rank(b) || byPriority
 
 /** The nearest epic above a bead, or null; a parent cycle must not loop forever. */
 export function epicOf(b: Bead, byId: Map<string, Bead>): Bead | null {
-  const seen = new Set<string>()
+  const seen = new Set<string>([b.id])
   let p = b.parent ? byId.get(b.parent) : undefined
   while (p && !seen.has(p.id)) {
     if (p.issue_type === 'epic') return p
@@ -141,24 +141,62 @@ export function epicOf(b: Bead, byId: Map<string, Bead>): Bead | null {
   return null
 }
 
-/** Each bead under its nearest epic ancestor; beads with none are `loose`. */
+/** Selecting a master in a filter includes work under any of its subepics. */
+export function inEpic(b: Bead, id: string, byId: Map<string, Bead>): boolean {
+  const seen = new Set([b.id])
+  let p = epicOf(b, byId)
+  if (!id) return !p
+  while (p && !seen.has(p.id)) {
+    if (p.id === id) return true
+    seen.add(p.id)
+    p = epicOf(p, byId)
+  }
+  return false
+}
+
+export type EpicGroup = { epic: Bead; children: Bead[]; subepics: EpicGroup[]; done: number; total: number }
+
+/** Preserve the path to every match. Keep the original task lists for progress. */
+export function visibleEpics(groups: EpicGroup[], kept: Set<string>): EpicGroup[] {
+  return groups.flatMap(group => {
+    const subepics = visibleEpics(group.subepics, kept)
+    return subepics.length || kept.has(group.epic.id) || group.children.some(b => kept.has(b.id))
+      ? [{ ...group, subepics }] : []
+  })
+}
+
+/** An epic occurs once, at the root or under its nearest loaded epic ancestor. */
 export function byEpic(beads: Bead[]) {
   const byId = new Map(beads.map((b) => [b.id, b]))
-  const children = new Map<string, Bead[]>()
+  const groups = new Map<string, EpicGroup>()
+  for (const epic of beads.filter(b => b.issue_type === 'epic').sort(byWorkOrder))
+    groups.set(epic.id, { epic, children: [], subepics: [], done: 0, total: 0 })
+  const parents = new Map<string, string>()
+  const epics: EpicGroup[] = []
+  for (const group of groups.values()) {
+    const id = group.epic.id
+    const parent = epicOf(group.epic, byId)
+    // Break a cycle at the edge that would close it. Do not lose any nodes.
+    let cursor = parent?.id
+    while (cursor && cursor !== id) cursor = parents.get(cursor)
+    if (!parent || cursor === id) epics.push(group)
+    else {
+      parents.set(id, parent.id)
+      groups.get(parent.id)!.subepics.push(group)
+    }
+  }
   const loose: Bead[] = []
   for (const b of beads) {
     if (b.issue_type === 'epic') continue
     const epic = epicOf(b, byId)
-    if (epic) children.set(epic.id, [...(children.get(epic.id) ?? []), b])
+    if (epic) groups.get(epic.id)!.children.push(b)
     else loose.push(b)
   }
-  const epics = beads
-    .filter((b) => b.issue_type === 'epic')
-    .sort(byWorkOrder)
-    .map((epic) => {
-      const kids = (children.get(epic.id) ?? []).sort(byWorkOrder)
-      return { epic, children: kids, done: kids.filter(isDone).length }
-    })
+  for (const group of groups.values()) {
+    group.children.sort(byWorkOrder)
+    group.total = group.children.length + group.subepics.length
+    group.done = group.children.filter(isDone).length + group.subepics.filter(g => isDone(g.epic)).length
+  }
   return { epics, loose: loose.sort(byWorkOrder) }
 }
 

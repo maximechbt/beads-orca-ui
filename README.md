@@ -22,7 +22,7 @@ The **expand** button opens Beads in the middle of Orca, with three views:
 
 - **Board**: one column per state, a column per custom status included. Drag a card to another column to start, hold, reopen or finish it. Drag a column by its header, or use its **…** menu, to put the columns in your order: it is kept per project (every worktree of the repository) on your machine.
 - **List**: one line per task, grouped by state, with the epic, the due date and who holds it.
-- **Epics**: each epic with its progress and its tasks.
+- **Epics**: expand an epic to see its child epics and tasks. Filtering by an epic includes work in all its branches.
 
 Filters on status, priority, assignee, label and epic, and a **Ready only** toggle, apply to all three. A task opens on its own page, its properties on the right; a form or the memory opens in the same window.
 
@@ -38,7 +38,7 @@ Orca shows a plugin in its middle only as the editor of a file, so the plugin op
 - **Search** above the tabs finds a task by title or id; Enter opens the first match, or creates the task when nothing matches.
 - **All**, the default tab: In progress, To do, Blocked, Done, each one folds, plus a group per custom status beside its category's. Done shows the tasks closed in the last 7 days; one press widens it to 30 or 90 days, or all, and the search finds older ones. Bugs carry a red mark.
 - **Ready**: what `bd ready` lists, the open tasks with nothing blocking them.
-- **Epics**: each epic with a progress bar and its tasks, subtasks included, then the tasks with no epic.
+- **Epics**: expand a parent to see its child epics and tasks, each in one place. Search keeps the path to each match visible. Tasks with no epic follow the tree.
 
 ## A task in full
 

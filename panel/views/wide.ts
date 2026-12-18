@@ -1,18 +1,18 @@
 // The big view's own pieces: its header (view tabs, search), its filter chips, the Epics view, and which view shows.
-import { byPriority, byEpic, byWorkOrder, isDone, sectionKeys, sectionOf } from '../../src/model.ts'
-import type { SectionKey } from '../../src/model.ts'
+import { byEpic, byWorkOrder, inEpic, sectionKeys, sectionOf } from '../../src/model.ts'
+import type { EpicGroup, SectionKey } from '../../src/model.ts'
 import { ICON, PRIORITY, STATUS } from '../glyphs.ts'
-import { back, open, openCreate, toggleMemory, newHere } from '../actions.ts'
-import { beads, epicFor, readySet, search, shownList, epicProgress } from '../data.ts'
+import { back, openCreate, toggleMemory, newHere } from '../actions.ts'
+import { beads, byId, readySet, search, shownList } from '../data.ts'
 import { anchorOf, glyph, html } from '../dom.ts'
 import { isOpen, openMenu } from '../menu.ts'
 import type { MenuItem } from '../menu.ts'
 import { SyncButton, render } from '../render.ts'
 import { save, state, t } from '../state.ts'
 import type { Route } from '../state.ts'
-import { empty, listSkeleton, problemState, epicColor, groupGlyph, groupIcon, groupName, epicBar, wsName } from '../ui.ts'
+import { empty, listSkeleton, problemState, groupIcon, groupName, wsName } from '../ui.ts'
 import { boardView } from './board.ts'
-import { capped, statusGroups } from './list.ts'
+import { capped, statusGroups, epicsView } from './list.ts'
 
 export type Filters = { status?: SectionKey; priority?: number; assignee?: string; label?: string; epic?: string; ready?: boolean }
 export type WideView = 'list' | 'board' | 'epics'
@@ -27,7 +27,7 @@ export function applyFilters(list: Bead[]): Bead[] {
       (f.priority === undefined || b.priority === f.priority) &&
       (f.assignee === undefined || (b.assignee ?? '') === f.assignee) &&
       (f.label === undefined || (b.labels ?? []).includes(f.label)) &&
-      (f.epic === undefined || (epicFor(b)?.id ?? '') === f.epic) &&
+      (f.epic === undefined || inEpic(b, f.epic, byId())) &&
       (!f.ready || ready.has(b.id))
   )
 }
@@ -56,61 +56,17 @@ export function wideView() {
   if (!scope.length)
     return empty(ICON.layers, m.noBeads, m.noBeadsHint, html`<button class="btn" type="button" onClick=${() => openCreate(null)}>${glyph(ICON.add)}${m.newBead}</button>`)
   if (state.ui.view === 'board') return boardView(scope)
-  if (state.ui.view === 'epics') return epicsWide(scope)
+  if (state.ui.view === 'epics') return epicsView(readySet(), q || filtered ? scope : undefined)
   return q ? html`<div role="list" aria-label=${m.search}>${capped('search', scope.sort(byWorkOrder), readySet())}</div>` : statusGroups(scope, readySet())
 }
 
 const clearAll = (): Filters => ({ status: undefined, priority: undefined, assignee: undefined, label: undefined, epic: undefined, ready: undefined })
 
-/** One section per epic: its progress, how its tasks split by state, then the tasks the filters keep. */
-function epicsWide(scope: Bead[]) {
-  const m = t()
-  const ready = readySet()
-  const kept = new Set(scope.map((b) => b.id))
-  const { epics, loose } = byEpic(beads())
-  const filtered = Object.keys(state.ui.filters).length > 0 || Boolean(state.ui.query.trim())
-  const block = (key: string, head: unknown, kids: Bead[]) => html`
-    <section key=${key} class="epic-block">
-      ${head}
-      ${kids.length ? html`<div role="list">${capped(`ew:${key}`, kids, ready, { inEpic: true })}</div>` : html`<p class="empty-line epic-empty">${m.noChildren}</p>`}
-    </section>
-  `
-  return html`
-    <div class="epics-wide">
-      ${epics
-        .filter(({ epic, children }) => !filtered || kept.has(epic.id) || children.some((c) => kept.has(c.id)))
-        .map(({ epic, children, done: loadedDone }) => {
-          const kids = children.filter((c) => kept.has(c.id))
-          const { done, total } = epicProgress(epic.id, loadedDone, children.length)
-          const counts = sectionKeys(true)
-            .filter((k) => k !== 'done' && !isDone({ status: k }))
-            .map((k) => [k, children.filter((c) => sectionOf(c, ready) === k).length] as const)
-            .filter(([, n]) => n)
-          return block(
-            epic.id,
-            html`<div class="epic-head">
-              <button class="epic-title" type="button" onClick=${() => open(epic.id)}>
-                <span style=${`color:${epicColor(epic.id)}`} aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICON.epic }} />
-                <span class="t">${epic.title}</span>
-              </button>
-              <span class="epic-counts">
-                ${counts.map(([k, n]) => html`<span key=${k} title=${groupName(k)}>${groupGlyph(k)}${n}</span>`)}
-              </span>
-              <span class="epic-progress">${epicBar(epic, done, total)}<span class="num">${total ? `${done}/${total}` : '0'}</span></span>
-              <button class="btn ghost sm" type="button" onClick=${() => openCreate({ id: epic.id, title: epic.title })}>${glyph(ICON.add)}${m.addBead}</button>
-            </div>`,
-            kids
-          )
-        })}
-      ${loose.some((b) => kept.has(b.id))
-        ? block(
-            '__none',
-            html`<div class="epic-head"><span class="epic-title"><span class="muted" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICON.layers }} /><span class="t">${m.noEpic}</span></span></div>`,
-            loose.filter((b) => kept.has(b.id))
-          )
-        : null}
-    </div>
-  `
+function epicOptions(groups: EpicGroup[], depth = 0): { id: string; title: string }[] {
+  return groups.flatMap(({ epic, subepics }) => [
+    { id: epic.id, title: (depth ? '　'.repeat(depth - 1) + '└ ' : '') + epic.title },
+    ...epicOptions(subepics, depth + 1)
+  ])
 }
 
 /** The big view's header: where you are, the three views, search, memory and new. */
@@ -171,8 +127,8 @@ function FilterBar() {
   const ready = readySet()
   const people = [...new Set(all.map((b) => b.assignee).filter((x): x is string => Boolean(x)))].sort()
   const labels = [...new Set(all.flatMap((b) => b.labels ?? []))].sort()
-  const epics = all.filter((b) => b.issue_type === 'epic').sort(byPriority)
-  const epicTitle = (id: string) => epics.find((e) => e.id === id)?.title ?? id
+  const epics = all.filter((b) => b.issue_type === 'epic')
+  const epicTitle = (id: string) => byId().get(id)?.title ?? id
   const chip = (key: string, label: string, value: string | null, items: () => MenuItem[], clear: Filters, search = false) =>
     html`<span key=${key} class=${`fchip${value === null ? '' : ' on'}`}>
       <button
@@ -237,7 +193,7 @@ function FilterBar() {
             m.epic,
             f.epic === undefined ? null : f.epic ? epicTitle(f.epic) : m.noEpic,
             () => [
-              ...epics.map((e) => ({ label: e.title, icon: ICON.epic, check: f.epic === e.id, run: () => setFilter({ epic: e.id }) })),
+              ...epicOptions(byEpic(all).epics).map((e) => ({ label: e.title, icon: ICON.epic, check: f.epic === e.id, run: () => setFilter({ epic: e.id }) })),
               'sep' as const,
               { label: m.noEpic, check: f.epic === '', run: () => setFilter({ epic: '' }) }
             ],

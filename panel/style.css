@@ -159,6 +159,15 @@ footer kbd { font-size: 11px; padding: 1px 4px; border-bottom-width: 1px; }
 /* Epics: a header per epic with its spread of states and its progress, then its rows. */
 .epics-wide { padding-bottom: 24px; }
 .epic-block { border-bottom: 1px solid var(--line); }
+.epic-branches { margin-inline-start: 16px; border-inline-start: 2px solid var(--line); }
+.epics-wide .epic-branches { margin-inline-start: 30px; }
+.epic-branches > .epic-block { border-bottom: 0; }
+.epic-branches .epic-head { position: relative; z-index: 1; background: var(--bg); padding-inline-start: 10px; }
+.epic-fold { flex: none; display: grid; place-items: center; width: 24px; height: 26px; color: var(--subtle); border-radius: 4px; }
+.epic-fold:hover { background: var(--hover); }
+.epic-fold[aria-expanded='true'] .chev { transform: rotate(90deg); }
+.epic-tree .epic-h .title { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.epic-tree .epic-acts { flex-wrap: wrap; padding-inline-start: 10px; }
 .epic-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 20px; background: var(--band); border-bottom: 1px solid var(--line); }
 .epic-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; font-weight: 600; }
 button.epic-title:hover .t { text-decoration: underline; text-underline-offset: 3px; }

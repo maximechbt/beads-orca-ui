@@ -51,6 +51,40 @@ test('groups beads under their nearest epic', () => {
   assert.deepEqual(loose.map((c: Bead) => c.id), ['lone', 'x', 'y'])
 })
 
+test('only roots are top-level, and a branch keeps direct work alongside further epics', () => {
+  const branch = (id: string, parent?: string) => bead(id, 'open', '2026', 2, { issue_type: 'epic', parent })
+  const task = (id: string, parent: string) => bead(id, 'open', '2026', 2, { parent })
+  const list = [
+    task('work', 'inner'), branch('inner', 'stream'), branch('root'), branch('stream', 'root'),
+    { ...branch('other', 'root'), status: 'closed' }, task('direct', 'root'), task('lonely', 'missing')
+  ]
+  const { epics, loose } = model.byEpic(list)
+  assert.deepEqual(epics.map(e => e.epic.id), ['root'])
+  assert.deepEqual(epics[0].children.map(b => b.id), ['direct'])
+  assert.equal(epics[0].subepics.length, 2)
+  const found = model.visibleEpics(epics, new Set(['work']))
+  assert.equal(found[0].total, 3)
+  assert.equal(found[0].done, 1)
+  assert.deepEqual(found[0].subepics.map(e => e.epic.id), ['stream'])
+  assert.deepEqual(found[0].subepics[0].subepics[0].children.map(b => b.id), ['work'])
+  assert.equal(epics[0].subepics.length, 2)
+  assert.deepEqual(loose.map(b => b.id), ['lonely'])
+  const index = new Map(list.map(b => [b.id, b]))
+  assert.ok(model.inEpic(list[0], 'root', index))
+  assert.ok(model.inEpic(list[0], 'stream', index))
+  assert.ok(!model.inEpic(list[0], 'other', index))
+  assert.ok(model.inEpic(list[6], '', index))
+})
+
+test('orphaned and cyclic epics stay reachable exactly once', () => {
+  const list = [['one', 'two'], ['two', 'one'], ['self', 'self'], ['orphan', 'missing']].map(
+    ([id, parent]) => bead(id, 'open', '2026', 2, { issue_type: 'epic', parent }))
+  const { epics } = model.byEpic(list)
+  const collect = (e: model.EpicGroup): string[] => [e.epic.id, ...e.subepics.flatMap(collect)]
+  assert.deepEqual(epics.flatMap(collect).sort(), ['one', 'orphan', 'self', 'two'])
+  assert.ok(!model.inEpic(list[0], 'missing', new Map(list.map(b => [b.id, b]))))
+})
+
 test('searches by every word of title or id', () => {
   const b = bead('demo-ck.2', 'open', '2026', 2, { title: 'Build the payment form' })
   assert.ok(model.matches(b, 'payment FORM'))
